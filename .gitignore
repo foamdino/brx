@@ -1,0 +1,12 @@
+# Build outputs
+/build/
+/nob
+/nob.old
+*.o
+*.dSYM/
+
+# Fetched by bootstrap.sh
+/vendor/
+
+# macOS
+.DS_Store

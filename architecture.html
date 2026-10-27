@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>muze Architecture</title>
+<style>
+:root {
+	--bg: #f6f5f1; --fg: #1d2330; --muted: #5b6375; --band: #ffffffb0; --band-line: #c9cdd6;
+	--box-line: #1f3b5c; --dep: #c2410c; --rdep: #1d4ed8; --warn: #b45309; --ok: #15803d;
+	--g-foundation: #e8d5e4; --g-core: #d9e8d4; --g-lang: #fbe5cf; --g-analysis: #dcd6ea;
+	--g-wires: #fff1c7; --g-ui: #f3d0d0; --g-llm: #d3e4f3; --g-entry: #e3e3e3;
+	--g-algo: #d6ece9; --g-parse: #f6dcc4; --box-bg: #dbe7f4; --tab-on: #1f3b5c; --tab-on-fg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #15181e; --fg: #e6e8ee; --muted: #9aa3b5; --band: #1d212a; --band-line: #343a47;
+		--box-line: #8aa4c8; --dep: #fb923c; --rdep: #60a5fa; --warn: #fbbf24; --ok: #4ade80;
+		--g-foundation: #4a3346; --g-core: #2f4630; --g-lang: #4d3a24; --g-analysis: #3a3452;
+		--g-wires: #4a4220; --g-ui: #4d2a2a; --g-llm: #233c55; --g-entry: #3a3a3a;
+		--g-algo: #23443f; --g-parse: #4a3020; --box-bg: #26334a; --tab-on: #8aa4c8; --tab-on-fg: #15181e;
+	}
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+p.sub { color: var(--muted); margin: 0 0 16px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--box-line); display: inline-block; }
+.legend .line { width: 22px; height: 0; border: 0; border-top: 2px solid var(--dep); border-radius: 0; }
+.legend .line.r { border-top-color: var(--rdep); }
+.legend .line.d { border-top-style: dashed; }
+.tabs { display: flex; gap: 6px; margin: 0 0 14px; }
+.tabs button { font: inherit; font-size: 13px; padding: 6px 14px; border: 1.5px solid var(--box-line); border-radius: 999px; background: transparent; color: var(--fg); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--tab-on); color: var(--tab-on-fg); }
+.view[hidden] { display: none; }
+.stage { position: relative; }
+.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
+/* component view */
+.cgrid { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 10px; }
+.cmain { display: flex; flex-direction: column; gap: 10px; }
+.crow { display: flex; flex-wrap: wrap; gap: 10px; }
+.cside { display: flex; }
+.cside .panel { flex: 1; }
+.cband { margin-top: 10px; }
+.panel { flex: 1 1 0; min-width: 200px; border: 1.5px solid var(--box-line); border-radius: 8px; padding: 6px 10px 10px; display: flex; flex-direction: column; }
+.panel.cycle { border: 2.5px dashed var(--warn); }
+.panel h4 { margin: 2px 0 8px; font-size: 13px; font-weight: 600; text-align: center; }
+.panel h4 small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+/* modules fill the panel width: equal-width tracks, wrapping into rows */
+.pmods { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+/* Services column: one module per line, spread down the full height */
+.cside .pmods { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; }
+.panel .mod { min-width: 0; background: var(--box-bg); padding: 6px 10px; }
+.band { display: grid; grid-template-columns: 120px 1fr; border: 1.5px solid var(--band-line); border-radius: 8px; background: var(--band); margin-bottom: 10px; }
+.band h2 { margin: 0; padding: 12px; font-size: 13px; font-weight: 600; border-right: 1.5px solid var(--band-line); display: flex; flex-direction: column; justify-content: center; }
+.band h2 small { font-weight: 400; color: var(--muted); font-size: 11px; }
+.mods { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px; align-items: center; }
+.mod { position: relative; z-index: 3; border: 1.5px solid var(--box-line); border-radius: 10px; padding: 7px 12px; min-width: 96px; text-align: center; font-size: 12.5px; cursor: pointer; user-select: none; transition: opacity .12s, transform .12s; }
+.mod small { display: block; font-size: 10px; color: var(--muted); }
+.mod.hdronly { border-style: dashed; }
+.mod.flag::after { content: "!"; position: absolute; top: -7px; right: -7px; width: 16px; height: 16px; border-radius: 50%; background: var(--warn); color: #fff; font: bold 11px/16px sans-serif; }
+.stage.focus .mod { opacity: .25; }
+.stage.focus .mod.sel, .stage.focus .mod.dep, .stage.focus .mod.rdep { opacity: 1; }
+.mod.sel { outline: 3px solid var(--fg); transform: scale(1.06); }
+.mod.dep { outline: 2.5px solid var(--dep); }
+.mod.rdep { outline: 2.5px solid var(--rdep); }
+#info { margin: 16px 0; padding: 12px 14px; border: 1.5px solid var(--band-line); border-radius: 8px; background: var(--band); min-height: 48px; font-size: 13px; }
+#info b { font-family: ui-monospace, Menlo, monospace; }
+#info .d { color: var(--dep); } #info .r { color: var(--rdep); }
+section.checks { border: 1.5px solid var(--band-line); border-radius: 8px; background: var(--band); padding: 4px 16px 12px; }
+section.checks h3 { font-size: 14px; margin: 14px 0 6px; }
+section.checks ul { margin: 0; padding-left: 20px; }
+section.checks li { margin: 3px 0; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.ok { color: var(--ok); } .warn { color: var(--warn); }
+@media (max-width: 640px) {
+	.cgrid { grid-template-columns: 1fr; }
+	.panel { min-width: 100%; }
+	.band { grid-template-columns: 1fr; }
+	.band h2 { border-right: 0; border-bottom: 1.5px solid var(--band-line); flex-direction: row; gap: 8px; align-items: baseline; padding: 8px 12px; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>muze — architecture</h1>
+<div class="tabs" role="tablist">
+	<button role="tab" data-view="components" aria-selected="true">Components</button>
+	<button role="tab" data-view="layers" aria-selected="false">Layers</button>
+</div>
+<section class="view" id="view-components">
+	<p class="sub">Modules grouped into components. Component rows are computed from the dependencies between components, so a row only depends on rows below it. Foundation (bottom) and Services (right) are used from every level. Inside each panel, modules are ordered top-level first. Hover or tap a module to see its dependencies; tap again to pin.</p>
+	<div class="legend" id="legend-components"></div>
+	<div class="stage" id="stage-components"><svg class="edges"></svg></div>
+</section>
+<section class="view" id="view-layers" hidden>
+	<p class="sub">Layers are computed from the <code>#include "…"</code> graph in <code>src/</code> (header + .c merged per module; regenerated by <code>./nob</code> via <code>tools/brx</code>). Each module sits one layer above its highest dependency, so L0 holds the true leaves. Hover or tap a module to see what it depends on and what depends on it; tap again to pin.</p>
+	<div class="legend" id="legend-layers"></div>
+	<div class="stage" id="stage-layers"><svg class="edges"></svg></div>
+</section>
+<div id="info">Hover a module.</div>
+<section class="checks" id="checks"></section>
+</main>
+<script>
+/* BEGIN GENERATED: brx (brx.c). Do not edit: brx regenerates
+ * this block from the #include lines in the source dir.
+ * h = included via the module's header, c = included only by its .c,
+ * hdr = "h" for a header-only module, "c" for a .c-only one. */
+const MODS = {
+	ac_filter:            {h: ["arena"]},
+	analysis:             {h: ["file", "leiden", "log", "state", "types", "wires"], c: ["blast", "lang_info", "lang_registry", "str"]},
+	api_common:           {h: ["analysis", "arena", "config", "file", "git", "log", "state", "str"]},
+	arena:                {hdr: "h"},
+	blast:                {h: ["arena", "types"]},
+	c_analysis:           {h: ["str", "walk_common"]},
+	claude:               {hdr: "c", c: ["api_common"]},
+	config:               {h: ["str", "types"]},
+	file:                 {h: ["arena", "config"]},
+	gdscript_analysis:    {h: ["str", "walk_common"]},
+	git:                  {h: ["log", "state", "str"]},
+	graph_layout:         {h: ["arena"]},
+	graph_lens:           {h: ["blast", "graph_view", "leiden", "state", "str", "types"]},
+	graph_view:           {h: ["arena", "graph_layout", "str", "types"]},
+	java_analysis:        {h: ["ac_filter", "sec_analysis", "str", "walk_common", "wire_props"]},
+	lang_info:            {h: ["types"]},
+	lang_registry:        {h: ["c_analysis", "gdscript_analysis", "java_analysis", "lang_symbols", "python_analysis", "walk_common"]},
+	lang_symbols:         {},
+	leiden:               {h: ["arena"]},
+	llama:                {hdr: "c", c: ["api_common"]},
+	log:                  {h: ["config"]},
+	main:                 {hdr: "c", c: ["analysis", "blast", "config", "git", "lang_registry", "log", "repo_scan", "spectre", "state", "ui", "wires"]},
+	python_analysis:      {h: ["str", "walk_common"]},
+	repo_scan:            {hdr: "h", h: ["arena", "leiden", "types"]},
+	sec_analysis:         {hdr: "h", h: ["walk_common"]},
+	spectre:              {h: ["arena", "config", "file", "lang_info", "state", "str", "types"], c: ["str"]},
+	state:                {h: ["arena", "config", "file", "str"]},
+	str:                  {},
+	svg_export:           {h: ["file", "ui_wires"]},
+	types:                {hdr: "h", h: ["str"]},
+	ui:                   {h: ["api_common", "config", "repo_scan", "state", "ui_blast", "ui_colors", "ui_graph", "ui_heatmap", "ui_surface", "ui_symbols", "ui_wires"]},
+	ui_blast:             {h: ["blast", "str", "types", "ui_colors", "ui_symbols"]},
+	ui_colors:            {hdr: "h"},
+	ui_graph:             {h: ["blast", "config", "graph_lens", "graph_view", "repo_scan", "state", "str", "types", "ui_colors", "ui_node_box", "ui_symbols", "wires"]},
+	ui_heatmap:           {h: ["arena", "config", "log", "state", "ui_colors", "ui_symbols"], c: ["str"]},
+	ui_node_box:          {h: ["ui_symbols"]},
+	ui_notcurses:         {hdr: "c", c: ["str", "svg_export", "ui"]},
+	ui_raw:               {hdr: "c", c: ["ui"]},
+	ui_surface:           {h: ["arena", "ui_colors", "ui_symbols", "wires"], c: ["str"]},
+	ui_symbols:           {hdr: "h"},
+	ui_wires:             {h: ["arena", "config", "graph_layout", "str", "ui_colors", "ui_node_box", "ui_symbols", "wires"]},
+	walk_common:          {hdr: "h", h: ["lang_symbols", "str", "types"]},
+	wire_endpoint_buffer: {h: ["arena", "types"], c: ["str"]},
+	wire_path:            {h: ["str", "types", "wire_props", "wire_xml"]},
+	wire_props:           {c: ["str"]},
+	wire_xml:             {h: ["str", "types", "wire_props"]},
+	wires:                {h: ["arena", "file", "state", "types", "wire_endpoint_buffer", "wire_path", "wire_props", "wire_xml"], c: ["leiden", "sec_analysis", "str"]},
+};
+/* END GENERATED: brx */
+
+/* .c-only includes kept out of the header on purpose: the header's public
+ * interface doesn't need them, so they stay implementation details. */
+const PRIVATE_INCLUDES = {
+	analysis: ["blast", "lang_registry"],
+};
+
+/* Modules we expect to be foundational: they must have zero muze deps. */
+const EXPECT_LEAF = ["arena", "str", "ui_colors", "ui_symbols", "lang_symbols"];
+
+/* Component view. role "band" = full-width bottom band, "side" = column on
+ * the right; every other component gets a row computed from the
+ * component-level dependency graph. Order here only breaks ties within a row. */
+const COMPONENTS = [
+	{id: "entry", title: "Entry point", color: "entry", members: ["main"]},
+	{id: "ui", title: "UI", color: "ui",
+	 members: ["ui_raw", "ui_notcurses", "ui", "ui_graph", "ui_wires", "ui_blast", "ui_heatmap", "ui_surface",
+	           "svg_export", "ui_node_box", "ui_colors", "ui_symbols"]},
+	{id: "llm", title: "LLM backends", color: "llm", members: ["api_common", "claude", "llama"]},
+	{id: "views", title: "Analysis & views", color: "analysis", members: ["analysis", "spectre", "graph_view", "graph_lens", "repo_scan"]},
+	{id: "walkers", title: "Language walkers", color: "lang",
+	 members: ["lang_registry", "java_analysis", "c_analysis", "python_analysis", "gdscript_analysis", "ac_filter",
+	           "lang_info"]},
+	{id: "wires", title: "Wires", color: "wires", members: ["wires", "wire_path", "wire_xml", "wire_props", "wire_endpoint_buffer"]},
+	{id: "algo", title: "Graph algorithms", color: "algo", members: ["leiden", "blast", "graph_layout"]},
+	{id: "parse", title: "Parsing core", color: "parse", members: ["walk_common", "sec_analysis", "lang_symbols"]},
+	{id: "services", title: "Services", color: "core", role: "side", members: ["git", "state", "file", "log", "config"]},
+	{id: "foundation", title: "Foundation", color: "foundation", role: "band", members: ["arena", "str", "types"]},
+];
+
+/* edge map: deps[m] = Map(dep -> kind), kind 'h' wins over 'c' over 'd' */
+const deps = {}, rdeps = {};
+for (const m in MODS) { deps[m] = new Map(); rdeps[m] = new Map(); }
+for (const m in MODS) {
+	for (const k of ["d", "c", "h"]) {
+		for (const t of MODS[m][k] || []) {
+			if (!MODS[t]) { console.warn("unknown dep", m, "->", t); continue; }
+			deps[m].set(t, k);
+			rdeps[t].set(m, k);
+		}
+	}
+}
+
+/* longest-path layering (Kahn's order); leftovers are cycles */
+const rank = {}, indeg = {};
+for (const m in MODS) indeg[m] = deps[m].size;
+const queue = Object.keys(MODS).filter(m => indeg[m] === 0);
+queue.forEach(m => rank[m] = 0);
+while (queue.length) {
+	const m = queue.shift();
+	for (const [up] of rdeps[m]) {
+		rank[up] = Math.max(rank[up] ?? 0, rank[m] + 1);
+		if (--indeg[up] === 0) queue.push(up);
+	}
+}
+const cyclic = Object.keys(MODS).filter(m => indeg[m] > 0);
+cyclic.forEach(m => rank[m] = -1);
+
+/* transitive closure for reach counts */
+function closure(m, map, seen = new Set()) {
+	for (const [t] of map[m]) if (!seen.has(t)) { seen.add(t); closure(t, map, seen); }
+	return seen;
+}
+
+/* component membership + component-level dependency graph */
+const compOf = {}, compById = {}, dupMembers = [];
+for (const c of COMPONENTS) {
+	compById[c.id] = c;
+	for (const m of c.members) {
+		if (compOf[m]) dupMembers.push(m);
+		compOf[m] = c.id;
+	}
+}
+const unassigned     = Object.keys(MODS).filter(m => !compOf[m]);
+const unknownMembers = COMPONENTS.flatMap(c => c.members).filter(m => !MODS[m]);
+
+/* cdeps[a] = Map(b -> ["mod→mod", ...]): every module edge crossing a → b */
+const cdeps = {};
+for (const c of COMPONENTS) cdeps[c.id] = new Map();
+for (const m in MODS) {
+	const a = compOf[m];
+	if (!a) continue;
+	for (const [t] of deps[m]) {
+		const b = compOf[t];
+		if (!b || b === a) continue;
+		if (!cdeps[a].has(b)) cdeps[a].set(b, []);
+		cdeps[a].get(b).push(`${m}→${t}`);
+	}
+}
+
+/* Rows for the non-band, non-side components. Components that depend on
+ * each other (a strongly connected set) share a row and are flagged;
+ * otherwise a component sits one row above the highest one it uses. */
+const middle = COMPONENTS.filter(c => !c.role).map(c => c.id);
+function creach(a, seen = new Set()) {
+	for (const [b] of cdeps[a]) if (middle.includes(b) && !seen.has(b)) { seen.add(b); creach(b, seen); }
+	return seen;
+}
+const reachC = {}, sccOf = {};
+for (const a of middle) reachC[a] = creach(a);
+for (const a of middle)
+	sccOf[a] = middle.filter(b => b === a || (reachC[a].has(b) && reachC[b].has(a))).join("+");
+const sccRankMemo = {};
+function sccRank(key) {
+	if (key in sccRankMemo) return sccRankMemo[key];
+	let r = 0;
+	for (const a of key.split("+"))
+		for (const [b] of cdeps[a])
+			if (middle.includes(b) && sccOf[b] !== key) r = Math.max(r, sccRank(sccOf[b]) + 1);
+	return sccRankMemo[key] = r;
+}
+const crank = {};
+for (const a of middle) crank[a] = sccRank(sccOf[a]);
+const cyclicComps = middle.filter(a => sccOf[a].includes("+"));
+
+/* longest-path rank using only edges inside one component */
+function innerRanks(members) {
+	const set = new Set(members), r = {};
+	function visit(m, stack) {
+		if (r[m] !== undefined) return r[m];
+		if (stack.has(m)) return 0;
+		stack.add(m);
+		let v = 0;
+		for (const [t] of deps[m]) if (set.has(t)) v = Math.max(v, visit(t, stack) + 1);
+		stack.delete(m);
+		return r[m] = v;
+	}
+	for (const m of members) visit(m, new Set());
+	return r;
+}
+
+/* render */
+const EDGE_LEGEND =
+	`<span><i class="line"></i>depends on</span><span><i class="line r"></i>depended on by</span>` +
+	`<span><i style="border-style:dashed"></i>header-only / .c-only</span>`;
+const legendLayers = document.getElementById("legend-layers");
+for (const c of COMPONENTS)
+	legendLayers.insertAdjacentHTML("beforeend", `<span><i style="background:var(--g-${c.color})"></i>${c.title}</span>`);
+legendLayers.insertAdjacentHTML("beforeend", EDGE_LEGEND);
+document.getElementById("legend-components").insertAdjacentHTML("beforeend", EDGE_LEGEND +
+	`<span><i style="border:2px dashed var(--warn)"></i>components that depend on each other</span>`);
+
+const views = {};
+function makeView(name) {
+	const stage = document.getElementById(`stage-${name}`);
+	return views[name] = {stage, svg: stage.querySelector(".edges"), boxes: {}};
+}
+
+function makeBox(v, m, bg) {
+	const el  = document.createElement("div");
+	const hdr = MODS[m].hdr;
+	el.className = "mod" + (hdr ? " hdronly" : "");
+	if (bg)
+		el.style.background = bg;
+	el.innerHTML = `${m}<small>${hdr === "h" ? ".h only" : hdr === "c" ? ".c only" : ".h + .c"}</small>`;
+	el.dataset.m = m;
+	v.boxes[m]   = el;
+	return el;
+}
+
+/* Layers view: one band per computed module layer */
+const maxRank = Math.max(...Object.values(rank));
+{
+	const v          = makeView("layers");
+	const BAND_NAMES = {0: "foundational"};
+	/* colour and order modules by component; unassigned ones sort last, grey */
+	const compIndex  = m => compOf[m] ? COMPONENTS.indexOf(compById[compOf[m]]) : COMPONENTS.length;
+	const compColor  = m => compOf[m] ? compById[compOf[m]].color : "entry";
+	for (let r = maxRank; r >= (cyclic.length ? -1 : 0); r--) {
+		const ms = Object.keys(MODS).filter(m => rank[m] === r)
+			.sort((a, b) => compIndex(a) - compIndex(b) || a.localeCompare(b));
+		if (!ms.length) continue;
+		const band = document.createElement("div");
+		band.className = "band";
+		const label = r < 0 ? "Cycle" : `L${r}`;
+		const sub   = r < 0 ? "not layerable" : (BAND_NAMES[r] || (r === maxRank ? "top" : ""));
+		band.innerHTML = `<h2>${label}<small>${sub}</small></h2><div class="mods"></div>`;
+		const wrap = band.querySelector(".mods");
+		for (const m of ms)
+			wrap.appendChild(makeBox(v, m, `var(--g-${compColor(m)})`));
+		v.stage.appendChild(band);
+	}
+}
+
+/* Components view: computed rows of component panels, Services column on
+ * the right, Foundation band along the bottom */
+{
+	const v       = makeView("components");
+	const grid    = document.createElement("div");
+	const mainCol = document.createElement("div");
+	const side    = document.createElement("div");
+	const band    = document.createElement("div");
+	grid.className    = "cgrid";
+	mainCol.className = "cmain";
+	side.className    = "cside";
+	band.className    = "cband";
+	grid.append(mainCol, side);
+	v.stage.append(grid, band);
+
+	function panel(c, sub) {
+		const p       = document.createElement("div");
+		const members = c.members.filter(m => MODS[m]);
+		const ir      = innerRanks(members);
+		p.className = "panel" + (cyclicComps.includes(c.id) ? " cycle" : "");
+		p.style.background = `var(--g-${c.color})`;
+		p.style.flexGrow   = String(Math.max(1, members.length));
+		p.innerHTML = `<h4>${c.title}${sub ? `<small>${sub}</small>` : ""}</h4><div class="pmods"></div>`;
+		/* top-level modules first (highest rank within the component); the
+		 * sort is stable, so list order breaks ties */
+		const wrap = p.querySelector(".pmods");
+		for (const m of [...members].sort((a, b) => ir[b] - ir[a]))
+			wrap.appendChild(makeBox(v, m));
+		return p;
+	}
+
+	for (let r = Math.max(0, ...middle.map(a => crank[a])); r >= 0; r--) {
+		const cs = COMPONENTS.filter(c => !c.role && crank[c.id] === r);
+		if (!cs.length) continue;
+		const row = document.createElement("div");
+		row.className = "crow";
+		for (const c of cs)
+			row.appendChild(panel(c, cyclicComps.includes(c.id) ? "depends both ways: see checks" : ""));
+		mainCol.appendChild(row);
+	}
+	for (const c of COMPONENTS.filter(c => c.role === "side"))
+		side.appendChild(panel(c, "used from every level"));
+	for (const c of COMPONENTS.filter(c => c.role === "band"))
+		band.appendChild(panel(c, "used by everything above"));
+	if (unassigned.length)
+		band.appendChild(panel({id: "_unassigned", title: "Unassigned", color: "entry", members: unassigned},
+		                       "not in any component"));
+}
+
+/* interaction: one hover/pin state shared by both views */
+const info = document.getElementById("info");
+const NS   = "http://www.w3.org/2000/svg";
+let pinned  = null;
+let current = null;
+
+function line(v, a, b, color, dashed) {
+	const s  = v.stage.getBoundingClientRect(), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+	const ax = ra.left + ra.width / 2 - s.left, ay = ra.top + ra.height / 2 - s.top;
+	const bx = rb.left + rb.width / 2 - s.left, by = rb.top + rb.height / 2 - s.top;
+	let d;
+	if (Math.abs(bx - ax) > Math.abs(by - ay) * 1.5) {
+		/* mostly sideways (e.g. into the Services column): join facing sides */
+		const dir = bx > ax ? 1 : -1;
+		const x1  = ax + dir * ra.width / 2, x2 = bx - dir * rb.width / 2;
+		const dx  = Math.max(30, Math.abs(x2 - x1) / 2) * dir;
+		d = `M${x1},${ay} C${x1 + dx},${ay} ${x2 - dx},${by} ${x2},${by}`;
+	} else {
+		const dir = by > ay ? 1 : -1;
+		const y1  = ay + dir * ra.height / 2, y2 = by - dir * rb.height / 2;
+		const dy  = Math.max(30, Math.abs(y2 - y1) / 2) * dir;
+		d = `M${ax},${y1} C${ax},${y1 + dy} ${bx},${y2 - dy} ${bx},${y2}`;
+	}
+	const p = document.createElementNS(NS, "path");
+	p.setAttribute("d", d);
+	p.setAttribute("fill", "none");
+	p.setAttribute("stroke", color);
+	p.setAttribute("stroke-width", "1.6");
+	p.setAttribute("opacity", ".75");
+	if (dashed) p.setAttribute("stroke-dasharray", "5 4");
+	v.svg.appendChild(p);
+}
+
+function clear(v) {
+	v.svg.replaceChildren();
+	v.stage.classList.remove("focus");
+	for (const el of Object.values(v.boxes)) el.classList.remove("sel", "dep", "rdep");
+}
+
+function show(m) {
+	const v = current;
+	clear(v);
+	v.stage.classList.add("focus");
+	v.boxes[m].classList.add("sel");
+	const css = getComputedStyle(document.documentElement);
+	const dc  = css.getPropertyValue("--dep"), rc = css.getPropertyValue("--rdep");
+	for (const [t, k] of deps[m]) { v.boxes[t].classList.add("dep"); line(v, v.boxes[m], v.boxes[t], dc, k === "d"); }
+	for (const [t, k] of rdeps[m]) { v.boxes[t].classList.add("rdep"); line(v, v.boxes[t], v.boxes[m], rc, k === "d"); }
+	const fmt  = map => [...map].map(([t, k]) => k === "h" ? t : `${t}<sup>${k === "c" ? ".c" : "decl"}</sup>`).join(", ") || "—";
+	const comp = compById[compOf[m]];
+	info.innerHTML = `<b>${m}</b> · L${rank[m]} · component: ${comp ? comp.title : "unassigned"}<br>` +
+		`<span class="d">depends on (${deps[m].size}, ${closure(m, deps).size} transitive):</span> ${fmt(deps[m])}<br>` +
+		`<span class="r">used by (${rdeps[m].size}, ${closure(m, rdeps).size} transitive):</span> ${fmt(rdeps[m])}`;
+}
+
+for (const v of Object.values(views)) {
+	v.stage.addEventListener("mouseover", e => { const el = e.target.closest(".mod"); if (el && !pinned) show(el.dataset.m); });
+	v.stage.addEventListener("mouseout", e => {
+		if (!pinned && e.target.closest(".mod") && !e.relatedTarget?.closest?.(".mod")) { clear(v); info.textContent = "Hover a module."; }
+	});
+	v.stage.addEventListener("click", e => {
+		const el = e.target.closest(".mod");
+		if (!el) { pinned = null; clear(v); return; }
+		pinned = pinned === el.dataset.m ? null : el.dataset.m;
+		pinned ? show(pinned) : clear(v);
+	});
+}
+addEventListener("resize", () => { if (pinned) show(pinned); else clear(current); });
+
+const tabs = document.querySelectorAll(".tabs button");
+function selectView(name) {
+	for (const b of tabs) b.setAttribute("aria-selected", String(b.dataset.view === name));
+	for (const n in views) document.getElementById(`view-${n}`).hidden = n !== name;
+	if (current) clear(current);
+	current = views[name];
+	if (pinned) show(pinned);
+	else info.textContent = "Hover a module.";
+	try { localStorage.setItem("muze-arch-view", name); } catch (e) { /* storage unavailable */ }
+}
+for (const b of tabs) b.addEventListener("click", () => selectView(b.dataset.view));
+let savedView = null;
+try { savedView = localStorage.getItem("muze-arch-view"); } catch (e) { /* storage unavailable */ }
+selectView(views[savedView] ? savedView : "components");
+
+/* checks */
+const checks = document.getElementById("checks");
+const leaves = Object.keys(MODS).filter(m => rank[m] === 0);
+let html = `<h3>Foundational modules (expected leaves)</h3><ul>`;
+for (const m of EXPECT_LEAF) {
+	const n = deps[m].size;
+	html += n === 0
+		? `<li class="ok">✓ <code>${m}</code> has no muze deps (used by ${closure(m, rdeps).size} modules transitively)</li>`
+		: `<li class="warn">✗ <code>${m}</code> depends on ${[...deps[m].keys()].join(", ")}</li>`;
+}
+html += `</ul><p>Actual leaves: ${leaves.map(m => `<code>${m}</code>`).join(", ")}</p>`;
+html += `<h3>Cycles</h3><ul>${cyclic.length ? cyclic.map(m => `<li class="warn"><code>${m}</code></li>`).join("") : `<li class="ok">✓ none — the include graph is a DAG</li>`}</ul>`;
+
+const codeList = ms => ms.map(m => `<code>${m}</code>`).join(", ");
+html += `<h3>Component boundaries</h3><ul>`;
+if (unassigned.length)
+	html += `<li class="warn">✗ not in any component: ${codeList(unassigned)}</li>`;
+if (dupMembers.length)
+	html += `<li class="warn">✗ in more than one component: ${codeList(dupMembers)}</li>`;
+if (unknownMembers.length)
+	html += `<li class="warn">✗ listed in a component but not a module: ${codeList(unknownMembers)}</li>`;
+for (const c of COMPONENTS.filter(c => c.role)) {
+	const allowed = c.role === "band" ? ["band"] : ["band", "side"];
+	const bad     = [...cdeps[c.id]].filter(([b]) => !allowed.includes(compById[b].role));
+	html += bad.length
+		? `<li class="warn">✗ ${c.title} reaches up into ${bad.map(([b, es]) => `${compById[b].title} (${codeList(es)})`).join("; ")}</li>`
+		: `<li class="ok">✓ ${c.title} depends only on ${c.role === "band" ? "itself" : "Foundation and itself"}</li>`;
+}
+if (cyclicComps.length) {
+	for (const key of new Set(cyclicComps.map(a => sccOf[a]))) {
+		const pairs = [];
+		for (const a of key.split("+"))
+			for (const [b, es] of cdeps[a])
+				if (sccOf[b] === key) pairs.push(`${compById[a].title} → ${compById[b].title}: ${codeList(es)}`);
+		html += `<li class="warn">✗ components depend on each other: ${pairs.join("; ")}</li>`;
+	}
+} else {
+	const byRow = {};
+	for (const a of middle) (byRow[crank[a]] = byRow[crank[a]] || []).push(compById[a].title);
+	const stack = Object.keys(byRow).sort((x, y) => x - y).map(r => byRow[r].join(" / ")).join(" → ");
+	html += `<li class="ok">✓ components form a strict stack, bottom to top: ${stack}</li>`;
+}
+html += `</ul>`;
+
+/* header-include edges only: what a .c gets for free from its own .h */
+const hdeps = {};
+for (const m in MODS) hdeps[m] = new Map((MODS[m].h || []).map(t => [t, "h"]));
+
+const viol = Object.keys(MODS).filter(m => !MODS[m].hdr && (MODS[m].c || []).length);
+html += `<h3>.c files including more than their own header</h3><p>Convention says a .c includes only its own .h. Redundant ones (already pulled in via the header) are harmless. Private ones are deliberate: the header's interface doesn't need them. Anything else is a hidden dep.</p><ul>`;
+for (const m of viol) {
+	const priv  = PRIVATE_INCLUDES[m] || [];
+	const extra = MODS[m].c.filter(t => !(MODS[m].h || []).some(h => h === t || closure(h, hdeps).has(t)));
+	const hidden = extra.filter(t => !priv.includes(t));
+	const kept   = extra.filter(t => priv.includes(t));
+	html += `<li><code>${m}.c</code> → ${MODS[m].c.join(", ")}` +
+		(hidden.length ? ` — <span class="warn">not reachable via ${m}.h: ${hidden.join(", ")}</span>` : "") +
+		(kept.length ? ` — <span class="ok">private by choice: ${kept.join(", ")}</span>` : "") +
+		(!extra.length ? ` <span class="ok">(all redundant)</span>` : "") + `</li>`;
+}
+html += `</ul>`;
+
+const linkDeps = Object.keys(MODS).filter(m => (MODS[m].d || []).length);
+html += `<h3>Link-level dependencies (no #include)</h3><p>Calls into another module through a declaration that isn't in that module's own header. The compiler can't see these edges, so they're the easiest to break unnoticed.</p><ul>`;
+for (const m of linkDeps)
+	html += `<li class="warn"><code>${m}</code> → ${MODS[m].d.join(", ")}</li>`;
+if (!linkDeps.length)
+	html += `<li>Not checked automatically: <code>tools/brx</code> only reads <code>#include</code> lines. The last manual scan (2026-10-06) found none; every cross-module call went through the callee's own header.</li>`;
+html += `</ul>`;
+
+/* Hand-written analysis. Each note's `when` conditions say what must be true
+ * of the include graph for it to still describe the code; a note whose
+ * conditions fail is flagged instead of silently going stale:
+ *   "a > b"   a depends on b (header or .c)   "a >h b" / "a >c b"  via that file only
+ *   "!a > b"  a does not depend on b          "module x" / "!module x"            */
+const NOTES = [
+	{kind: "surprise", when: ["ui > api_common", "!ui_graph > analysis"],
+	 html: `<code>ui</code> depends transitively on ${closure("ui", deps).size} of ${Object.keys(MODS).length - 1} modules. Almost all of it now comes through <code>ui.h → api_common.h → analysis.h</code>, which is there for two calls: <code>api_dispatch_deep_analysis</code> and <code>api_dispatch_reanalysis</code>.`},
+	{kind: "surprise", when: ["ui_surface > wires"],
+	 html: `<code>ui_surface.h</code> includes <code>wires.h</code>; a rendering primitive therefore sits above the whole wires subsystem.`},
+
+	{kind: "resolved", when: ["!types > config"],
+	 html: `<code>types.h</code> no longer includes <code>config.h</code>; it needs only <code>str.h</code>, and now sits at L${rank.types}.`},
+	{kind: "resolved", when: ["!module muze_limits"],
+	 html: `<code>muze_limits.h</code> retired: it looked foundational but only three headers included it. Its limits now live with their owners: path/name/prefix buffer sizes in <code>str.h</code>; <code>MUZE_OK</code>/<code>MUZE_ERR</code>, URI and method sizes in <code>types.h</code>; repo/domain counts in <code>config.h</code>; summary/detail sizes in <code>state.h</code>; the edge label size in <code>ui_wires.h</code>.`},
+	{kind: "resolved", when: ["spectre > types", "!spectre > analysis"],
+	 html: `<code>spectre.h</code> includes <code>types.h</code> instead of <code>analysis.h</code>. Spectre only needed the types, and dropped from L9 to L${rank.spectre}.`},
+	{kind: "resolved", when: ["!ui_blast > arena", "!ui_blast > log", "!wires > log"],
+	 html: `Unused header includes removed: <code>ui_blast.h</code> → <code>arena</code>, <code>log</code>; <code>wires.h</code> → <code>log</code>; plus unused standard headers in <code>analysis.h</code>, <code>file.h</code>, <code>log.h</code>, <code>types.h</code> and <code>ui.h</code>.`},
+	{kind: "resolved", when: ["wire_xml >h str", "wire_path >h str"],
+	 html: `Hidden dependencies made explicit: <code>wire_xml.h</code> and <code>wire_path.h</code> now include <code>str.h</code> (and <code>&lt;stdio.h&gt;</code>) themselves.`},
+	{kind: "resolved",
+	 html: `<code>analysis.c</code> no longer includes <code>leiden.h</code> twice, and uses only <code>blast_bfs_distances</code> from blast, not the full <code>blast_build</code>.`},
+	{kind: "resolved", when: ["module java_analysis", "lang_registry >h java_analysis"],
+	 html: `Each language walker has its own header (<code>java_analysis.h</code>, <code>c_analysis.h</code>, <code>python_analysis.h</code>, <code>gdscript_analysis.h</code>). <code>lang_registry.c</code> no longer forward-declares the walkers, and <code>java_security_post_walk</code> moved out of <code>analysis.h</code> into <code>java_analysis.h</code>, so no cross-module call bypasses a header any more.`},
+	{kind: "resolved",
+	 html: `Limits moved to their owners: arena sizes to <code>analysis.h</code>, <code>wires.h</code> and <code>git.h</code>; <code>MUZE_MAX_SEC_FINDINGS</code> to <code>types.h</code>; <code>MUZE_MAX_API_KEY</code> to <code>config.h</code>. General size limits are named <code>MUZE_MAX_*</code>.`},
+	{kind: "resolved",
+	 html: `<code>blast.h</code> now includes <code>&lt;stdio.h&gt;</code> itself instead of relying on <code>arena.h</code>.`},
+	{kind: "resolved",
+	 html: `Shared walker helpers consolidated in <code>walk_common.h</code>: <code>walk_loop</code>/<code>walk_if</code>/<code>walk_branch</code> (the nesting-weighted branch rule now lives in one place), <code>walk_unquote</code>/<code>walk_extract_string_literal</code>/<code>walk_node_copy</code>, and <code>walk_find_child</code>, which matches by symbol ID. No walker compares node-type strings any more.`},
+	{kind: "resolved",
+	 html: `String helpers moved to <code>str</code>: the span matchers (<code>muze_str_span_eq</code>, <code>_in_table</code>, <code>_has_prefix_in_table</code>, <code>_contains</code>, <code>_icontains</code>), <code>muze_str_copy_n</code> and <code>muze_str_contains_any</code>. <code>wires_looks_like_endpoint</code> moved from the Java walker to <code>wire_props</code>.`},
+	{kind: "resolved",
+	 html: `Each language's symbol table moved from <code>lang_symbols</code> into its walker (<code>java_symbols</code> into <code>java_analysis.h</code>/<code>.c</code>, and so on); <code>lang_symbols</code> keeps only the resolve macros and <code>common_symbols</code>. The Java-only <code>java_arg_is_dynamic</code> helpers moved from <code>sec_analysis.h</code> into <code>java_analysis.c</code>, so <code>sec_analysis.h</code> is language-neutral.`},
+	{kind: "resolved",
+	 html: `<code>SYM_RESOLVE</code>/<code>SYM_RESOLVE_ANON</code>/<code>FIELD_RESOLVE</code> now exit with the missing name instead of silently returning 0; <code>SYM_RESOLVE_OPT</code> covers the <code>common_symbols</code> entries a grammar may lack. Turning this on found a second never-matching lookup: GDScript's <code>"argument_list"</code> (the grammar calls it <code>arguments</code>), which meant <code>preload()</code>/<code>load()</code> imports were never recorded.`},
+	{kind: "resolved", when: ["!analysis >h lang_registry", "analysis >c lang_registry", "!analysis > ac_filter"],
+	 html: `<code>lang_registry</code> is now a per-language table (<code>lang_ops</code>, indexed by <code>file_language</code>) with optional <code>pre_walk</code>/<code>post_walk</code> hooks. The Aho-Corasick pre-filter moved behind Java's <code>pre_walk</code> (built once at startup instead of once per scan), and <code>java_security_post_walk</code> behind its <code>post_walk</code>, so the walk path in <code>analysis.c</code> no longer branches on <code>LANG_JAVA</code>. <code>analysis.h</code> no longer includes <code>lang_registry.h</code>, so the Java walker's header is compiled by 4 files (<code>analysis.c</code>, <code>java_analysis.c</code>, <code>lang_registry.c</code>, <code>main.c</code>) instead of 11.`},
+	{kind: "resolved",
+	 html: `Per-language formatting lives in <code>lang_ops</code> (a <code>format_metrics</code> hook) and the vocabulary in <code>lang_info</code> (<code>tag</code>, <code>func_singular</code>/<code>func_plural</code>), with each language's metric tail moved verbatim into <code>&lt;lang&gt;_format_metrics()</code> in its walker. <code>analysis_format_metrics</code> and <code>analysis_build_summary</code> no longer branch on <code>LANG_*</code>.`},
+	{kind: "resolved",
+	 html: `Import resolution lives in <code>lang_ops</code>: each language's case of <code>analysis_resolve_import</code> moved verbatim into <code>&lt;lang&gt;_resolve_import()</code> in its walker, behind a <code>resolve_import</code> hook. <code>analysis.c</code> has no <code>LANG_*</code> branches left; a new language needs only its walker files and one <code>LANG_OPS</code> row.`},
+	{kind: "resolved", when: ["spectre > lang_info", "!spectre > lang_registry"],
+	 html: `New data-only <code>lang_info</code> module (depends only on <code>types</code>): each language's tag, method/function words and flags (<code>LANG_IMPORTS_BY_CLASS</code>, <code>LANG_IMPORTS_BY_FILE</code>, <code>LANG_SYMBOL_GHOSTS</code>). <code>spectre.c</code>'s 16 <code>LANG_*</code> branches became flag tests, so it stays free of tree-sitter; no <code>LANG_*</code> branches remain outside the two language tables.`},
+	{kind: "resolved", when: ["!java_analysis > wires", "java_analysis >h wire_props"],
+	 html: `<code>java_analysis.h</code> includes <code>wire_props.h</code> instead of the whole <code>wires.h</code>; the Java walker only ever used <code>wires_strip_camel_uri</code> and <code>wires_looks_like_endpoint</code> from it.`},
+	{kind: "resolved", when: ["!ui_graph > analysis", "ui_graph > repo_scan", "main > repo_scan"],
+	 html: `The UI no longer rescans repos. <code>refresh()</code> keeps each repo's <code>analysis_result</code> and Leiden split in a <code>repo_scan</code> (new header-only module), and <code>main</code> passes them to <code>ui_present</code>; the graph and blast screens read them. <code>ui_graph.h</code> no longer includes <code>analysis.h</code>, and <code>analysis_run_leiden</code> runs once per repo instead of again on every graph open. The copied scan sequence those screens had is gone; <code>analysis_load_repo</code> (arena setup, scan, deps) remains for <code>muze --blast</code>.`},
+	{kind: "resolved",
+	 html: `The dependency data on this page is generated: <code>./nob</code> runs <code>tools/brx</code>, which rewrites the <code>MODS</code> block from the <code>#include</code> lines in <code>src/</code>.`},
+
+	{kind: "followup", when: ["ui > api_common"],
+	 html: `Split <code>api_common.h</code>: a slim header with just the two dispatch functions for <code>ui.h</code>, leaving curl, cJSON, <code>analysis</code> and <code>git</code> to the backends.`},
+	{kind: "followup",
+	 html: `The four <code>*_resolve_import</code> functions repeat the same "find another file whose path ends with this suffix" loop five times; a shared helper would shrink them. Note that it matches on any suffix, not on a path boundary, so C's <code>"tate.h"</code> would match <code>src/state.h</code>; worth deciding whether that's intended before sharing it.`},
+	{kind: "followup",
+	 html: `<code>ac_filter</code>'s <code>AC_HAS_SPRING_STEREOTYPE</code>, <code>AC_HAS_ENTITY</code> and <code>AC_HAS_TRANSACTIONAL</code> patterns are scanned in every Java file but never read; drop them or add the checks they were meant to gate. Several patterns (<code>send</code>, <code>exchange</code>, <code>token</code>, <code>Random</code>) are generic enough that the gates may rarely skip anything; worth measuring on a real repo.`},
+	{kind: "followup",
+	 html: `Decide where <code>java_analysis.c</code>'s typedefs, ~20 lookup tables and small helpers go (it's the largest file at ~2,500 lines): a private <code>java_analysis_internal.h</code>, <code>java_analysis.h</code>, or splitting the security checks and wire extraction into their own files.`},
+	{kind: "followup",
+	 html: `<code>graph_layout_compute</code> fills <code>chan_offset</code>, but no drawing code reads it; either route edges through it or remove it.`},
+	{kind: "followup", when: ["wire_props >c str"],
+	 html: `Hidden dependency: <code>wire_props.c</code> uses <code>str</code>, but <code>wire_props.h</code> doesn't include <code>str.h</code>.`},
+	{kind: "followup", when: ["wires >c leiden", "wires >c sec_analysis"],
+	 html: `Hidden dependencies: <code>wires.c</code> uses <code>leiden</code> and <code>sec_analysis</code>, but <code>wires.h</code> includes neither (add them, or mark them private).`},
+	{kind: "followup",
+	 html: `Rename <code>MUZE_HEATMAP_GRID_W_MAX</code>/<code>_H_MAX</code> (<code>ui_heatmap.h</code>) to the <code>MUZE_MAX_*</code> pattern.`},
+];
+
+function noteHolds(cond) {
+	const neg = cond.startsWith("!");
+	const c   = (neg ? cond.slice(1) : cond).trim();
+	const mm  = c.match(/^module\s+(\w+)$/);
+	const em  = c.match(/^(\w+)\s*>(h|c)?\s*(\w+)$/);
+	let ok;
+	if (mm)
+		ok = !!MODS[mm[1]];
+	else if (em)
+		ok = !!MODS[em[1]] && deps[em[1]].has(em[3]) && (!em[2] || deps[em[1]].get(em[3]) === em[2]);
+	else {
+		console.warn("bad note condition:", cond);
+		return false;
+	}
+	return neg ? !ok : ok;
+}
+
+const NOTE_SECTIONS = [
+	["surprise", "Layering surprises", "", "no longer true"],
+	["resolved", "Resolved", "ok", "regressed"],
+	["followup", "Open follow-ups", "", "may be done"],
+];
+for (const [kind, title, cls, staleLabel] of NOTE_SECTIONS) {
+	html += `<h3>${title}</h3><ul>`;
+	for (const n of NOTES.filter(n => n.kind === kind)) {
+		const failed = (n.when || []).filter(c => !noteHolds(c));
+		html += failed.length
+			? `<li class="warn">⚠ ${staleLabel} (<code>${failed.join("</code>, <code>")}</code>): ${n.html}</li>`
+			: `<li${cls ? ` class="${cls}"` : ""}>${n.html}</li>`;
+	}
+	html += `</ul>`;
+}
+checks.innerHTML = html;
+</script>
+</body>
+</html>
