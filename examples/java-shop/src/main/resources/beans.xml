@@ -1,0 +1,3 @@
+<beans>
+	<bean id="priceCalculator" class="com.example.shop.service.PriceCalculator"/>
+</beans>

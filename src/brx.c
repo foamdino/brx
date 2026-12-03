@@ -1,23 +1,28 @@
-/* brx — regenerate a module dependency block from #include lines.
+/* SPDX-License-Identifier: 0BSD */
+/* brx — make an architecture report for a C project from its #include lines.
  *
- *   brx <src_dir> <html_file>
+ *   brx <src_dir> <template.html> <config.js> <report.html>
  *
  * Scans every .c/.h directly in <src_dir>, treats "name.c" + "name.h" as one
  * module, and records which other modules each one pulls in with
- * #include "other.h": via its header (h) or only via its .c (c). The result
- * is written as a JavaScript `const MODS = {...};` object between the lines
+ * #include "other.h": from its header (h) and/or from its .c (c). The report
+ * is a copy of <template.html> with two regions filled in:
  *
- *   /\* BEGIN GENERATED: brx ... *\/
- *   /\* END GENERATED: brx *\/
+ *   /\* BEGIN GENERATED: brx ... *\/ ... /\* END GENERATED: brx *\/
+ *       the data, as a JavaScript `const BRX = {...};` object (format 1,
+ *       see DESIGN.md);
+ *   /\* BEGIN CONFIG: brx ... *\/ ... /\* END CONFIG: brx *\/
+ *       <config.js>, copied as it is.
  *
- * in <html_file>; everything outside the markers is left untouched. Output is
- * sorted and carries no timestamp, so the same tree always produces the same
- * bytes, and the file is only rewritten when the block actually changes.
+ * The template is only read. Output is sorted and carries no timestamp or
+ * path, so the same tree, template and config always produce the same bytes;
+ * <report.html> is only rewritten when those bytes change.
  *
- * Standalone on purpose (libc + POSIX dirent only) so it can be copied into
- * other C projects alongside their own architecture page.
+ * Standalone on purpose (libc + POSIX dirent and realpath only).
  *
- * Exit status: 0 on success (changed or unchanged), 1 on error. */
+ * Exit status: 0 on success (written or unchanged), 1 on error. */
+
+#define _XOPEN_SOURCE 700 /* realpath */
 
 #include <dirent.h>
 #include <stdarg.h>
@@ -32,8 +37,11 @@
 #define BRX_MAX_PATH    1024
 #define BRX_MAX_OUT     (1 << 20)
 
-#define BRX_BEGIN "/* BEGIN GENERATED: brx"
-#define BRX_END   "/* END GENERATED: brx */"
+#define BRX_TOOL      "brx.c"
+#define BRX_BEGIN     "/* BEGIN GENERATED: brx"
+#define BRX_END       "/* END GENERATED: brx */"
+#define BRX_CFG_BEGIN "/* BEGIN CONFIG: brx"
+#define BRX_CFG_END   "/* END CONFIG: brx */"
 
 typedef struct
 {
@@ -42,7 +50,7 @@ typedef struct
 	int has_c;
 	char h[BRX_MAX_DEPS][BRX_MAX_NAME]; /* included by name.h */
 	size_t nh;
-	char c[BRX_MAX_DEPS][BRX_MAX_NAME]; /* included only by name.c */
+	char c[BRX_MAX_DEPS][BRX_MAX_NAME]; /* included by name.c */
 	size_t nc;
 } brx_module;
 
@@ -126,7 +134,7 @@ keep_known_deps(char list[][BRX_MAX_NAME], size_t *n)
 
 /* If `line` is `#include "x.h"` (any spacing), copies "x" into out */
 static int
-parse_include(const char *line, char *out, size_t out_len)
+parse_include(const char *line, char *out, size_t cap)
 {
 	const char *p = line;
 	const char *end;
@@ -149,7 +157,7 @@ parse_include(const char *line, char *out, size_t out_len)
 	if (!end || end - p < 3 || strncmp(end - 2, ".h", 2) != 0)
 		return 0;
 	len = (size_t)(end - p) - 2;
-	if (len >= out_len || memchr(p, '/', len))
+	if (len >= cap || memchr(p, '/', len))
 		return 0;
 	memcpy(out, p, len);
 	out[len] = '\0';
@@ -200,6 +208,16 @@ emit(const char *fmt, ...)
 	out_len += (size_t)n;
 }
 
+/* JS string literal */
+static void
+emit_str(const char *s)
+{
+	emit("\"");
+	for (; *s; s++)
+		emit((*s == '"' || *s == '\\') ? "\\%c" : "%c", *s);
+	emit("\"");
+}
+
 static void
 emit_list(const char *key, char list[][BRX_MAX_NAME], size_t n, int *first)
 {
@@ -209,24 +227,12 @@ emit_list(const char *key, char list[][BRX_MAX_NAME], size_t n, int *first)
 		return;
 	emit("%s%s: [", *first ? "" : ", ", key);
 	for (i = 0; i < n; i++)
-		emit("%s\"%s\"", i ? ", " : "", list[i]);
+	{
+		emit(i ? ", " : "");
+		emit_str(list[i]);
+	}
 	emit("]");
 	*first = 0;
-}
-
-/* JS object key: bare when it's a plain identifier, quoted otherwise */
-static void
-emit_key(const char *name)
-{
-	char key[BRX_MAX_NAME + 4];
-	const char *p;
-	int bare = !(name[0] >= '0' && name[0] <= '9');
-
-	for (p = name; *p && bare; p++)
-		bare = (*p == '_' || (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')
-		        || (*p >= '0' && *p <= '9'));
-	snprintf(key, sizeof(key), bare ? "%s:" : "\"%s\":", name);
-	emit("\t%-22s", key);
 }
 
 static void
@@ -235,28 +241,77 @@ emit_block(void)
 	size_t i;
 	int first;
 
-	emit(BRX_BEGIN " (brx.c). Do not edit: brx regenerates\n"
-	     " * this block from the #include lines in the source dir.\n"
-	     " * h = included via the module's header, c = included only by its .c,\n"
-	     " * hdr = \"h\" for a header-only module, \"c\" for a .c-only one. */\n");
-	emit("const MODS = {\n");
+	emit(BRX_BEGIN " (" BRX_TOOL "). Generated: run brx again rather than editing. */\n");
+	emit("const BRX = {\n");
+	emit("\tformat: 1, tool: \"" BRX_TOOL "\", lang: \"c\", unit: \"module\", root: \"\", sep: \"/\",\n");
+	emit("\tkinds: {h: \"included by the module's header\", c: \"included by the module's .c\"},\n");
+	emit("\tfacts: {\n");
+	emit("\t\thdr: {default: \"\", doc: \"files\", labels: {\"\": \".h + .c\", h: \".h only\", c: \".c only\"}, root: [\"c\"]},\n");
+	emit("\t},\n");
+	emit("\tnodes: {\n");
 	for (i = 0; i < module_count; i++)
 	{
 		brx_module *m = &MODULES[i];
-		first             = 1;
-		emit_key(m->name);
-		emit("{");
-		if (m->has_h != m->has_c)
+		emit("\t\t");
+		emit_str(m->name);
+		emit(": {");
+		first = 1;
+		if (m->nh || m->nc)
 		{
-			emit("hdr: \"%s\"", m->has_h ? "h" : "c");
-			first = 0;
+			emit("e: {");
+			emit_list("h", m->h, m->nh, &first);
+			emit_list("c", m->c, m->nc, &first);
+			emit("}");
 		}
-		emit_list("h", m->h, m->nh, &first);
-		emit_list("c", m->c, m->nc, &first);
+		if (m->has_h != m->has_c)
+			emit("%sf: {hdr: \"%s\"}", first ? "" : ", ", m->has_h ? "h" : "c");
 		emit("},\n");
 	}
-	emit("};\n");
+	emit("\t},\n};\n");
 	emit(BRX_END);
+}
+
+/* Finds the one region of html that starts at `open` and ends after `close`;
+ * returns 1 with a message unless each marker appears exactly once, in order */
+static int
+find_region(const char *path, char *html, const char *open, const char *close, char **begin, char **end)
+{
+	*begin = strstr(html, open);
+	*end   = strstr(html, close);
+	if (!*begin || !*end || *end < *begin || strstr(*begin + 1, open) || strstr(*end + 1, close))
+	{
+		fprintf(stderr, "brx: %s needs exactly one %s ... %s region\n", path, open, close);
+		return 1;
+	}
+	*end += strlen(close);
+	return 0;
+}
+
+/* 1 if s contains "</script" in any case: it would end the report's <script> early */
+static int
+has_script_close(const char *s)
+{
+	const char *tag = "</script";
+	size_t i;
+
+	for (; *s; s++)
+	{
+		for (i = 0; tag[i] && s[i] && (s[i] | 0x20) == (tag[i] | 0x20); i++)
+			;
+		if (!tag[i])
+			return 1;
+	}
+	return 0;
+}
+
+/* 1 if a and b name the same existing file */
+static int
+same_file(const char *a, const char *b)
+{
+	char ra[BRX_MAX_PATH];
+	char rb[BRX_MAX_PATH];
+
+	return realpath(a, ra) && realpath(b, rb) && strcmp(ra, rb) == 0;
 }
 
 static char *
@@ -293,16 +348,35 @@ main(int argc, char **argv)
 	char tmp_path[BRX_MAX_PATH];
 	struct dirent *de;
 	DIR *d;
+	const char *template_path;
+	const char *config_path;
+	const char *report_path;
 	char *html;
+	char *config;
+	char *old;
+	char *page;
 	size_t html_len;
+	size_t config_len;
+	size_t old_len;
+	size_t page_len;
 	char *begin;
 	char *end;
+	char *cbegin;
+	char *cend;
 	size_t i;
 	FILE *f;
 
-	if (argc != 3)
+	if (argc != 5)
 	{
-		fprintf(stderr, "usage: brx <src_dir> <html_file>\n");
+		fprintf(stderr, "usage: brx <src_dir> <template.html> <config.js> <report.html>\n");
+		return 1;
+	}
+	template_path = argv[2];
+	config_path   = argv[3];
+	report_path   = argv[4];
+	if (same_file(report_path, template_path) || same_file(report_path, config_path))
+	{
+		fprintf(stderr, "brx: %s is the template or the config; the report needs its own file\n", report_path);
 		return 1;
 	}
 
@@ -359,48 +433,72 @@ main(int argc, char **argv)
 	qsort(MODULES, module_count, sizeof(MODULES[0]), cmp_module);
 	emit_block();
 
-	html = read_file(argv[2], &html_len);
-	if (!html)
+	html   = read_file(template_path, &html_len);
+	config = read_file(config_path, &config_len);
+	if (!html || !config)
 	{
-		fprintf(stderr, "brx: cannot read %s\n", argv[2]);
+		fprintf(stderr, "brx: cannot read %s\n", html ? config_path : template_path);
 		return 1;
 	}
-	begin = strstr(html, BRX_BEGIN);
-	end   = begin ? strstr(begin, BRX_END) : NULL;
-	if (!begin || !end)
+	if (has_script_close(config))
 	{
-		fprintf(stderr, "brx: %s has no " BRX_BEGIN " ... " BRX_END " block\n", argv[2]);
-		free(html);
+		fprintf(stderr, "brx: %s contains \"</script\", which would end the report's script early\n", config_path);
 		return 1;
 	}
-	end += strlen(BRX_END);
+	if (find_region(template_path, html, BRX_BEGIN, BRX_END, &begin, &end)
+	    || find_region(template_path, html, BRX_CFG_BEGIN, BRX_CFG_END, &cbegin, &cend))
+		return 1;
+	if (cbegin < end)
+	{
+		fprintf(stderr, "brx: %s: the config region must come after the data region\n", template_path);
+		return 1;
+	}
 
-	if ((size_t)(end - begin) == out_len && memcmp(begin, OUT, out_len) == 0)
+	/* template up to the data, the data, template up to the config, the config, the rest */
+	page_len = (size_t)(begin - html) + out_len + (size_t)(cbegin - end)
+	         + strlen(BRX_CFG_BEGIN " (" BRX_TOOL "). Copied from the project's config file. */\n")
+	         + config_len + 1 + strlen(BRX_CFG_END) + (html_len - (size_t)(cend - html));
+	page = malloc(page_len);
+	if (!page)
 	{
-		printf("brx: %s unchanged\n", argv[2]);
-		free(html);
+		fprintf(stderr, "brx: out of memory\n");
+		return 1;
+	}
+	page_len = 0;
+#define PUT(p, n) (memcpy(page + page_len, (p), (n)), page_len += (n))
+	PUT(html, (size_t)(begin - html));
+	PUT(OUT, out_len);
+	PUT(end, (size_t)(cbegin - end));
+	PUT(BRX_CFG_BEGIN " (" BRX_TOOL "). Copied from the project's config file. */\n",
+	    strlen(BRX_CFG_BEGIN " (" BRX_TOOL "). Copied from the project's config file. */\n"));
+	PUT(config, config_len);
+	if (config_len == 0 || config[config_len - 1] != '\n')
+		PUT("\n", 1);
+	PUT(BRX_CFG_END, strlen(BRX_CFG_END));
+	PUT(cend, html_len - (size_t)(cend - html));
+#undef PUT
+
+	old = read_file(report_path, &old_len);
+	if (old && old_len == page_len && memcmp(old, page, page_len) == 0)
+	{
+		printf("brx: %s unchanged\n", report_path);
 		return 0;
 	}
 
-	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", argv[2]);
+	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", report_path);
 	f = fopen(tmp_path, "wb");
 	if (!f)
 	{
 		fprintf(stderr, "brx: cannot write %s\n", tmp_path);
-		free(html);
 		return 1;
 	}
-	fwrite(html, 1, (size_t)(begin - html), f);
-	fwrite(OUT, 1, out_len, f);
-	fwrite(end, 1, html_len - (size_t)(end - html), f);
-	if (fclose(f) != 0 || rename(tmp_path, argv[2]) != 0)
+	fwrite(page, 1, page_len, f);
+	if (fclose(f) != 0 || rename(tmp_path, report_path) != 0)
 	{
-		fprintf(stderr, "brx: cannot replace %s\n", argv[2]);
+		fprintf(stderr, "brx: cannot write %s\n", report_path);
 		remove(tmp_path);
-		free(html);
 		return 1;
 	}
-	printf("brx: updated %s (%zu modules)\n", argv[2], module_count);
-	free(html);
+	printf("brx: wrote %s (%zu modules)\n", report_path, module_count);
 	return 0;
 }

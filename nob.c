@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: 0BSD
 // brx build script
 // Bootstrap: ./bootstrap.sh (fetches vendor/nob.h, builds ./nob)
 // Subsequent: ./nob  (nob rebuilds itself if nob.c changes)
@@ -13,7 +14,7 @@ int main(int argc, char **argv)
 
     Nob_Cmd cmd = {0};
     nob_cmd_append(&cmd, "cc", "-std=c99", "-Wall", "-Wextra", "-O2",
-                   "-o", "build/brx", "brx.c");
+                   "-o", "build/brx", "src/brx.c");
     if (!nob_cmd_run(&cmd)) return 1;
 
     return 0;

@@ -1,0 +1,1252 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: 0BSD -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Architecture</title>
+<style>
+:root {
+	--bg: #f6f5f1; --fg: #1d2330; --muted: #5b6375; --band: #ffffffb0; --band-line: #c9cdd6;
+	--box-line: #1f3b5c; --dep: #c2410c; --rdep: #1d4ed8; --up: #dc2626; --warn: #b45309; --ok: #15803d;
+	--g-entry: #e3e3e3; --g-svc: #d9e8d4; --g-slice: #fbe5cf; --g-map: #dcd6ea; --g-int: #d3e4f3;
+	--g-persist: #fff1c7; --g-domain: #e8d5e4; --g-base: #d6ece9; --g-switch: #f6dcc4; --g-platform: #e4ddd0;
+	--g-none: #f0f0f0; --g-foundation: #e8d5e4; --g-core: #d9e8d4; --g-lang: #fbe5cf; --g-analysis: #dcd6ea;
+	--g-wires: #fff1c7; --g-ui: #f3d0d0; --g-llm: #d3e4f3; --g-algo: #d6ece9; --g-parse: #f6dcc4; --box-bg: #ffffffc0; --tab-on: #1f3b5c; --tab-on-fg: #ffffff; --hit: #9333ea;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #15181e; --fg: #e6e8ee; --muted: #9aa3b5; --band: #1d212a; --band-line: #343a47;
+		--box-line: #8aa4c8; --dep: #fb923c; --rdep: #60a5fa; --up: #f87171; --warn: #fbbf24; --ok: #4ade80;
+		--g-entry: #3a3a3a; --g-svc: #2f4630; --g-slice: #4d3a24; --g-map: #3a3452; --g-int: #233c55;
+		--g-persist: #4a4220; --g-domain: #4a3346; --g-base: #23443f; --g-switch: #4a3020; --g-platform: #3d382e;
+		--g-none: #2a2a2a; --g-foundation: #4a3346; --g-core: #2f4630; --g-lang: #4d3a24; --g-analysis: #3a3452;
+		--g-wires: #4a4220; --g-ui: #4d2a2a; --g-llm: #233c55; --g-algo: #23443f; --g-parse: #4a3020; --box-bg: #00000040; --tab-on: #8aa4c8; --tab-on-fg: #15181e; --hit: #c084fc;
+	}
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+main { max-width: 1400px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 22px; margin: 0 0 12px; }
+a { color: var(--rdep); }
+p.sub { color: var(--muted); margin: 0 0 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 14px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--box-line); display: inline-block; }
+.legend .line { width: 22px; height: 0; border: 0; border-top: 2px solid var(--dep); border-radius: 0; }
+.legend .line.r { border-top-color: var(--rdep); }
+.legend .line.u { border-top: 3px solid var(--up); }
+.bar-top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0 0 14px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { font: inherit; font-size: 13px; padding: 6px 14px; border: 1.5px solid var(--box-line); border-radius: 999px; background: transparent; color: var(--fg); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--tab-on); color: var(--tab-on-fg); }
+.tabs button:disabled { opacity: .4; cursor: default; }
+.search { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.search input { font: inherit; font-size: 13px; padding: 5px 10px; border: 1.5px solid var(--band-line); border-radius: 6px; background: var(--band); color: var(--fg); width: 220px; max-width: 60vw; }
+.view[hidden] { display: none; }
+.stage { position: relative; }
+.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
+/* component panels */
+.cgrid { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 10px; }
+.cmain { display: flex; flex-direction: column; gap: 10px; }
+.crow { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.crow > .rank { flex: 0 0 34px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); writing-mode: vertical-rl; transform: rotate(180deg); }
+.cside { display: flex; flex-direction: column; gap: 10px; }
+.cside .panel { flex: 1; }
+.cband { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.panel { flex: 1 1 0; min-width: 200px; border: 1.5px solid var(--box-line); border-radius: 8px; padding: 6px 10px 10px; display: flex; flex-direction: column; }
+.panel.cycle { border: 2.5px dashed var(--warn); }
+.panel h4 { margin: 2px 0 8px; font-size: 13px; font-weight: 600; text-align: center; }
+.panel h4 small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+.pmods { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.pmods.small { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.band { display: grid; grid-template-columns: 120px 1fr; border: 1.5px solid var(--band-line); border-radius: 8px; background: var(--band); margin-bottom: 10px; }
+.band h2 { margin: 0; padding: 12px; font-size: 13px; font-weight: 600; border-right: 1.5px solid var(--band-line); display: flex; flex-direction: column; justify-content: center; }
+.band h2 small { font-weight: 400; color: var(--muted); font-size: 11px; }
+.mods { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; align-items: center; }
+.mod { position: relative; z-index: 3; border: 1.5px solid var(--box-line); border-radius: 10px; padding: 6px 10px; min-width: 0; text-align: center; font-size: 12.5px; cursor: pointer; user-select: none; transition: opacity .12s, transform .12s; background: var(--box-bg); overflow-wrap: anywhere; }
+.mod small { display: block; font-size: 10px; color: var(--muted); }
+.mod .size { display: block; height: 3px; margin: 4px auto 0; border-radius: 2px; background: var(--box-line); opacity: .45; }
+.mod.dashed { border-style: dashed; }
+.mod.cyc { border: 2px dashed var(--warn); }
+.mod .badge { position: absolute; top: -8px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--up); color: #fff; font: bold 10px/16px sans-serif; }
+.mod .badge.w { background: var(--warn); }
+.mod .badge.q { background: var(--muted); }
+.mod .badge + .badge { right: 16px; }
+.mod .badge + .badge + .badge { right: 38px; }
+.stage.focus .mod { opacity: .22; }
+.stage.focus .mod.sel, .stage.focus .mod.dep, .stage.focus .mod.rdep, .stage.focus .mod.up { opacity: 1; }
+.stage.searching:not(.focus) .mod:not(.hit) { opacity: .25; }
+.mod.hit { box-shadow: 0 0 0 3px var(--hit); }
+.mod.sel { outline: 3px solid var(--fg); transform: scale(1.05); }
+.mod.dep { outline: 2.5px solid var(--dep); }
+.mod.rdep { outline: 2.5px solid var(--rdep); }
+.mod.up { outline: 3px solid var(--up); }
+.mod.upchip { border: 2px solid var(--up); }
+.flash { animation: flash 1.2s 2; }
+@keyframes flash { 50% { outline: 4px solid var(--hit); } }
+/* area drill-down */
+.crumbs { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin: 0 0 10px; }
+.crumbs b { font-size: 16px; }
+.crumbs select { font: inherit; font-size: 12px; padding: 3px 6px; background: var(--band); color: var(--fg); border: 1.5px solid var(--band-line); border-radius: 6px; }
+.ext { display: grid; grid-template-columns: 120px 1fr; border: 1.5px solid var(--band-line); border-radius: 8px; background: var(--band); margin: 10px 0; }
+.ext h2 { margin: 0; padding: 10px 12px; font-size: 12px; font-weight: 600; border-right: 1.5px solid var(--band-line); display: flex; flex-direction: column; justify-content: center; }
+.ext h2 small { font-weight: 400; color: var(--muted); font-size: 11px; }
+.ext .mod { font-size: 11.5px; padding: 4px 8px; }
+.prows { display: flex; flex-direction: column; gap: 10px; }
+.panel.pkg { background: var(--band); }
+.panel.pkg h4 { text-align: left; }
+#info { margin: 16px 0; padding: 12px 14px; border: 1.5px solid var(--band-line); border-radius: 8px; background: var(--band); min-height: 48px; font-size: 13px; overflow-wrap: anywhere; }
+#info b.n { font-family: ui-monospace, Menlo, monospace; }
+#info .d { color: var(--dep); } #info .r { color: var(--rdep); } #info .u, .u { color: var(--up); font-weight: 600; }
+#info .open { float: right; margin-left: 12px; }
+#info ul { margin: 4px 0; padding-left: 20px; }
+section.checks { border: 1.5px solid var(--band-line); border-radius: 8px; background: var(--band); padding: 4px 16px 12px; }
+section.checks h3 { font-size: 14px; margin: 16px 0 6px; }
+section.checks ul { margin: 0; padding-left: 20px; }
+section.checks li { margin: 3px 0; }
+section.checks p { margin: 4px 0; color: var(--muted); }
+section.checks details { margin: 2px 0; }
+section.checks summary { cursor: pointer; }
+section.checks table { border-collapse: collapse; font-size: 12.5px; }
+section.checks td, section.checks th { padding: 2px 10px 2px 0; text-align: left; vertical-align: top; }
+section.checks td.n { text-align: right; font-variant-numeric: tabular-nums; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.ok { color: var(--ok); } .warn { color: var(--warn); }
+@media (max-width: 720px) {
+	.cgrid { grid-template-columns: 1fr; }
+	.panel { min-width: 100%; }
+	.crow > .rank { display: none; }
+	.band, .ext { grid-template-columns: 1fr; }
+	.band h2, .ext h2 { border-right: 0; border-bottom: 1.5px solid var(--band-line); flex-direction: row; gap: 8px; align-items: baseline; padding: 8px 12px; }
+}
+.banner { margin: 0 0 14px; padding: 10px 14px; border: 1.5px solid var(--up); border-radius: 8px; background: var(--band); }
+.banner.empty { border-color: var(--band-line); color: var(--muted); }
+.banner ul { margin: 6px 0 0; padding-left: 20px; }
+.banner code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1>Project — architecture</h1>
+<div id="banner" hidden></div>
+<div class="bar-top">
+	<div class="tabs" role="tablist" id="tabs"></div>
+	<label class="search">Highlight <input id="q" type="search" placeholder="regex over ids" spellcheck="false"></label>
+</div>
+<div id="views"></div>
+<div id="info">Hover a box.</div>
+<section class="checks" id="checks"></section>
+</main>
+<script>
+/* BEGIN GENERATED: brx (brx.c). Generated: run brx again rather than editing. */
+const BRX = {
+	format: 1, tool: "brx.c", lang: "c", unit: "module", root: "", sep: "/",
+	kinds: {h: "included by the module's header", c: "included by the module's .c"},
+	facts: {
+		hdr: {default: "", doc: "files", labels: {"": ".h + .c", h: ".h only", c: ".c only"}, root: ["c"]},
+	},
+	nodes: {
+		"ac_filter": {},
+		"analysis": {e: {h: ["file", "leiden", "log", "state", "types", "wires"], c: ["blast", "lang_info", "lang_registry", "str"]}},
+		"api_common": {e: {h: ["analysis", "config", "file", "git", "log", "state", "str"]}},
+		"blast": {e: {h: ["types"]}},
+		"c_analysis": {e: {h: ["str", "walk_common"]}},
+		"claude": {e: {c: ["api_common"]}, f: {hdr: "c"}},
+		"config": {e: {h: ["str", "types"]}},
+		"file": {e: {h: ["config"]}},
+		"gdscript_analysis": {e: {h: ["str", "walk_common"]}},
+		"git": {e: {h: ["log", "state", "str"]}},
+		"graph_layout": {},
+		"graph_lens": {e: {h: ["blast", "graph_view", "leiden", "state", "str", "types"]}},
+		"graph_view": {e: {h: ["graph_layout", "str", "types"]}},
+		"java_analysis": {e: {h: ["ac_filter", "sec_analysis", "str", "walk_common", "wire_props"]}},
+		"lang_info": {e: {h: ["types"]}},
+		"lang_registry": {e: {h: ["c_analysis", "gdscript_analysis", "java_analysis", "lang_symbols", "python_analysis", "walk_common"]}},
+		"lang_symbols": {},
+		"leiden": {},
+		"llama": {e: {c: ["api_common"]}, f: {hdr: "c"}},
+		"log": {e: {h: ["config"]}},
+		"main": {e: {c: ["analysis", "blast", "config", "git", "lang_registry", "log", "repo_scan", "spectre", "state", "ui", "wires"]}, f: {hdr: "c"}},
+		"python_analysis": {e: {h: ["str", "walk_common"]}},
+		"repo_scan": {e: {h: ["leiden", "types"]}, f: {hdr: "h"}},
+		"sec_analysis": {e: {h: ["walk_common"]}, f: {hdr: "h"}},
+		"spectre": {e: {h: ["config", "file", "lang_info", "state", "str", "types"], c: ["str"]}},
+		"state": {e: {h: ["config", "file", "str"]}},
+		"str": {},
+		"svg_export": {e: {h: ["file", "ui_wires"]}},
+		"types": {e: {h: ["str"]}, f: {hdr: "h"}},
+		"ui": {e: {h: ["api_common", "config", "repo_scan", "state", "ui_blast", "ui_colors", "ui_graph", "ui_heatmap", "ui_surface", "ui_symbols", "ui_wires"]}},
+		"ui_blast": {e: {h: ["blast", "str", "types", "ui_colors", "ui_symbols"]}},
+		"ui_colors": {f: {hdr: "h"}},
+		"ui_graph": {e: {h: ["blast", "config", "graph_lens", "graph_view", "repo_scan", "state", "str", "types", "ui_colors", "ui_node_box", "ui_symbols", "wires"]}},
+		"ui_heatmap": {e: {h: ["config", "log", "state", "ui_colors", "ui_symbols"], c: ["str"]}},
+		"ui_node_box": {e: {h: ["ui_symbols"]}},
+		"ui_notcurses": {e: {c: ["str", "svg_export", "ui"]}, f: {hdr: "c"}},
+		"ui_raw": {e: {c: ["ui"]}, f: {hdr: "c"}},
+		"ui_surface": {e: {h: ["ui_colors", "ui_symbols", "wires"], c: ["str"]}},
+		"ui_symbols": {f: {hdr: "h"}},
+		"ui_wires": {e: {h: ["config", "graph_layout", "str", "ui_colors", "ui_node_box", "ui_symbols", "wires"]}},
+		"walk_common": {e: {h: ["lang_symbols", "str", "types"]}, f: {hdr: "h"}},
+		"wire_endpoint_buffer": {e: {h: ["types"], c: ["str"]}},
+		"wire_path": {e: {h: ["str", "types", "wire_props", "wire_xml"]}},
+		"wire_props": {e: {c: ["str"]}},
+		"wire_xml": {e: {h: ["str", "types", "wire_props"]}},
+		"wires": {e: {h: ["file", "state", "types", "wire_endpoint_buffer", "wire_path", "wire_props", "wire_xml"], c: ["leiden", "sec_analysis", "str"]}},
+	},
+};
+/* END GENERATED: brx */
+
+/* BEGIN CONFIG: brx (brx.c). Copied from the project's config file. */
+/* brx config for muze: the worked C example. */
+const BRX_CONFIG = {
+	TITLE: "muze",
+	COMPONENTS: [
+		{id: "entry", title: "Entry point", color: "entry", members: ["main"]},
+		{id: "ui", title: "UI", color: "ui",
+		 members: ["ui_raw", "ui_notcurses", "ui", "ui_graph", "ui_wires", "ui_blast", "ui_heatmap", "ui_surface",
+		           "svg_export", "ui_node_box", "ui_colors", "ui_symbols"]},
+		{id: "llm", title: "LLM backends", color: "llm", members: ["api_common", "claude", "llama"]},
+		{id: "views", title: "Analysis & views", color: "analysis", members: ["analysis", "spectre", "graph_view", "graph_lens", "repo_scan"]},
+		{id: "walkers", title: "Language walkers", color: "lang",
+		 members: ["lang_registry", "java_analysis", "c_analysis", "python_analysis", "gdscript_analysis", "ac_filter",
+		           "lang_info"]},
+		{id: "wires", title: "Wires", color: "wires", members: ["wires", "wire_path", "wire_xml", "wire_props", "wire_endpoint_buffer"]},
+		{id: "algo", title: "Graph algorithms", color: "algo", members: ["leiden", "blast", "graph_layout"]},
+		{id: "parse", title: "Parsing core", color: "parse", members: ["walk_common", "sec_analysis", "lang_symbols"]},
+		{id: "services", title: "Services", color: "core", role: "side", members: ["git", "state", "file", "log", "config"]},
+		{id: "foundation", title: "Foundation", color: "foundation", role: "band", members: ["str", "types"]},
+	],
+	EXPECT_LEAF: ["str", "ui_colors", "ui_symbols", "lang_symbols"],
+	OWN_HEADER_ONLY: true,
+	PRIVATE_INCLUDES: {
+		analysis: ["blast", "lang_registry"],
+	},
+	NOTES: [
+		{kind: "finding", when: ["ui > api_common", "!ui_graph > analysis"],
+		 html: h => `<code>ui</code> depends transitively on ${h.closure("ui").size} of ${h.ids.length - 1} modules. Almost all of it now comes through <code>ui.h → api_common.h → analysis.h</code>, which is there for two calls: <code>api_dispatch_deep_analysis</code> and <code>api_dispatch_reanalysis</code>.`},
+		{kind: "finding", when: ["ui_surface > wires"],
+		 html: h => `<code>ui_surface.h</code> includes <code>wires.h</code>; a rendering primitive therefore sits above the whole wires subsystem.`},
+
+		{kind: "resolved", when: ["!types > config"],
+		 html: h => `<code>types.h</code> no longer includes <code>config.h</code>; it needs only <code>str.h</code>, and now sits at L${h.rank("types")}.`},
+		{kind: "resolved", when: ["!node muze_limits"],
+		 html: h => `<code>muze_limits.h</code> retired: it looked foundational but only three headers included it. Its limits now live with their owners: path/name/prefix buffer sizes in <code>str.h</code>; <code>MUZE_OK</code>/<code>MUZE_ERR</code>, URI and method sizes in <code>types.h</code>; repo/domain counts in <code>config.h</code>; summary/detail sizes in <code>state.h</code>; the edge label size in <code>ui_wires.h</code>.`},
+		{kind: "resolved", when: ["spectre > types", "!spectre > analysis"],
+		 html: h => `<code>spectre.h</code> includes <code>types.h</code> instead of <code>analysis.h</code>. Spectre only needed the types, and dropped from L9 to L${h.rank("spectre")}.`},
+		{kind: "resolved", when: ["!ui_blast > arena", "!ui_blast > log", "!wires > log"],
+		 html: h => `Unused header includes removed: <code>ui_blast.h</code> → <code>arena</code>, <code>log</code>; <code>wires.h</code> → <code>log</code>; plus unused standard headers in <code>analysis.h</code>, <code>file.h</code>, <code>log.h</code>, <code>types.h</code> and <code>ui.h</code>.`},
+		{kind: "resolved", when: ["wire_xml >h str", "wire_path >h str"],
+		 html: h => `Hidden dependencies made explicit: <code>wire_xml.h</code> and <code>wire_path.h</code> now include <code>str.h</code> (and <code>&lt;stdio.h&gt;</code>) themselves.`},
+		{kind: "resolved",
+		 html: h => `<code>analysis.c</code> no longer includes <code>leiden.h</code> twice, and uses only <code>blast_bfs_distances</code> from blast, not the full <code>blast_build</code>.`},
+		{kind: "resolved", when: ["node java_analysis", "lang_registry >h java_analysis"],
+		 html: h => `Each language walker has its own header (<code>java_analysis.h</code>, <code>c_analysis.h</code>, <code>python_analysis.h</code>, <code>gdscript_analysis.h</code>). <code>lang_registry.c</code> no longer forward-declares the walkers, and <code>java_security_post_walk</code> moved out of <code>analysis.h</code> into <code>java_analysis.h</code>, so no cross-module call bypasses a header any more.`},
+		{kind: "resolved",
+		 html: h => `Limits moved to their owners: arena sizes to <code>analysis.h</code>, <code>wires.h</code> and <code>git.h</code>; <code>MUZE_MAX_SEC_FINDINGS</code> to <code>types.h</code>; <code>MUZE_MAX_API_KEY</code> to <code>config.h</code>. General size limits are named <code>MUZE_MAX_*</code>.`},
+		{kind: "resolved",
+		 html: h => `<code>blast.h</code> now includes <code>&lt;stdio.h&gt;</code> itself instead of relying on <code>arena.h</code>.`},
+		{kind: "resolved",
+		 html: h => `Shared walker helpers consolidated in <code>walk_common.h</code>: <code>walk_loop</code>/<code>walk_if</code>/<code>walk_branch</code> (the nesting-weighted branch rule now lives in one place), <code>walk_unquote</code>/<code>walk_extract_string_literal</code>/<code>walk_node_copy</code>, and <code>walk_find_child</code>, which matches by symbol ID. No walker compares node-type strings any more.`},
+		{kind: "resolved",
+		 html: h => `String helpers moved to <code>str</code>: the span matchers (<code>muze_str_span_eq</code>, <code>_in_table</code>, <code>_has_prefix_in_table</code>, <code>_contains</code>, <code>_icontains</code>), <code>muze_str_copy_n</code> and <code>muze_str_contains_any</code>. <code>wires_looks_like_endpoint</code> moved from the Java walker to <code>wire_props</code>.`},
+		{kind: "resolved",
+		 html: h => `Each language's symbol table moved from <code>lang_symbols</code> into its walker (<code>java_symbols</code> into <code>java_analysis.h</code>/<code>.c</code>, and so on); <code>lang_symbols</code> keeps only the resolve macros and <code>common_symbols</code>. The Java-only <code>java_arg_is_dynamic</code> helpers moved from <code>sec_analysis.h</code> into <code>java_analysis.c</code>, so <code>sec_analysis.h</code> is language-neutral.`},
+		{kind: "resolved",
+		 html: h => `<code>SYM_RESOLVE</code>/<code>SYM_RESOLVE_ANON</code>/<code>FIELD_RESOLVE</code> now exit with the missing name instead of silently returning 0; <code>SYM_RESOLVE_OPT</code> covers the <code>common_symbols</code> entries a grammar may lack. Turning this on found a second never-matching lookup: GDScript's <code>"argument_list"</code> (the grammar calls it <code>arguments</code>), which meant <code>preload()</code>/<code>load()</code> imports were never recorded.`},
+		{kind: "resolved", when: ["!analysis >h lang_registry", "analysis >c lang_registry", "!analysis > ac_filter"],
+		 html: h => `<code>lang_registry</code> is now a per-language table (<code>lang_ops</code>, indexed by <code>file_language</code>) with optional <code>pre_walk</code>/<code>post_walk</code> hooks. The Aho-Corasick pre-filter moved behind Java's <code>pre_walk</code> (built once at startup instead of once per scan), and <code>java_security_post_walk</code> behind its <code>post_walk</code>, so the walk path in <code>analysis.c</code> no longer branches on <code>LANG_JAVA</code>. <code>analysis.h</code> no longer includes <code>lang_registry.h</code>, so the Java walker's header is compiled by 4 files (<code>analysis.c</code>, <code>java_analysis.c</code>, <code>lang_registry.c</code>, <code>main.c</code>) instead of 11.`},
+		{kind: "resolved",
+		 html: h => `Per-language formatting lives in <code>lang_ops</code> (a <code>format_metrics</code> hook) and the vocabulary in <code>lang_info</code> (<code>tag</code>, <code>func_singular</code>/<code>func_plural</code>), with each language's metric tail moved verbatim into <code>&lt;lang&gt;_format_metrics()</code> in its walker. <code>analysis_format_metrics</code> and <code>analysis_build_summary</code> no longer branch on <code>LANG_*</code>.`},
+		{kind: "resolved",
+		 html: h => `Import resolution lives in <code>lang_ops</code>: each language's case of <code>analysis_resolve_import</code> moved verbatim into <code>&lt;lang&gt;_resolve_import()</code> in its walker, behind a <code>resolve_import</code> hook. <code>analysis.c</code> has no <code>LANG_*</code> branches left; a new language needs only its walker files and one <code>LANG_OPS</code> row.`},
+		{kind: "resolved", when: ["spectre > lang_info", "!spectre > lang_registry"],
+		 html: h => `New data-only <code>lang_info</code> module (depends only on <code>types</code>): each language's tag, method/function words and flags (<code>LANG_IMPORTS_BY_CLASS</code>, <code>LANG_IMPORTS_BY_FILE</code>, <code>LANG_SYMBOL_GHOSTS</code>). <code>spectre.c</code>'s 16 <code>LANG_*</code> branches became flag tests, so it stays free of tree-sitter; no <code>LANG_*</code> branches remain outside the two language tables.`},
+		{kind: "resolved", when: ["!java_analysis > wires", "java_analysis >h wire_props"],
+		 html: h => `<code>java_analysis.h</code> includes <code>wire_props.h</code> instead of the whole <code>wires.h</code>; the Java walker only ever used <code>wires_strip_camel_uri</code> and <code>wires_looks_like_endpoint</code> from it.`},
+		{kind: "resolved", when: ["!ui_graph > analysis", "ui_graph > repo_scan", "main > repo_scan"],
+		 html: h => `The UI no longer rescans repos. <code>refresh()</code> keeps each repo's <code>analysis_result</code> and Leiden split in a <code>repo_scan</code> (new header-only module), and <code>main</code> passes them to <code>ui_present</code>; the graph and blast screens read them. <code>ui_graph.h</code> no longer includes <code>analysis.h</code>, and <code>analysis_run_leiden</code> runs once per repo instead of again on every graph open. The copied scan sequence those screens had is gone; <code>analysis_load_repo</code> (arena setup, scan, deps) remains for <code>muze --blast</code>.`},
+		{kind: "resolved",
+		 html: h => `The dependency data on this page is generated: <code>./nob</code> runs <code>tools/brx</code>, which rewrites the <code>BRX</code> block from the <code>#include</code> lines in <code>src/</code>.`},
+
+		{kind: "followup", when: ["ui > api_common"],
+		 html: h => `Split <code>api_common.h</code>: a slim header with just the two dispatch functions for <code>ui.h</code>, leaving curl, cJSON, <code>analysis</code> and <code>git</code> to the backends.`},
+		{kind: "followup",
+		 html: h => `The four <code>*_resolve_import</code> functions repeat the same "find another file whose path ends with this suffix" loop five times; a shared helper would shrink them. Note that it matches on any suffix, not on a path boundary, so C's <code>"tate.h"</code> would match <code>src/state.h</code>; worth deciding whether that's intended before sharing it.`},
+		{kind: "followup",
+		 html: h => `<code>ac_filter</code>'s <code>AC_HAS_SPRING_STEREOTYPE</code>, <code>AC_HAS_ENTITY</code> and <code>AC_HAS_TRANSACTIONAL</code> patterns are scanned in every Java file but never read; drop them or add the checks they were meant to gate. Several patterns (<code>send</code>, <code>exchange</code>, <code>token</code>, <code>Random</code>) are generic enough that the gates may rarely skip anything; worth measuring on a real repo.`},
+		{kind: "followup",
+		 html: h => `Decide where <code>java_analysis.c</code>'s typedefs, ~20 lookup tables and small helpers go (it's the largest file at ~2,500 lines): a private <code>java_analysis_internal.h</code>, <code>java_analysis.h</code>, or splitting the security checks and wire extraction into their own files.`},
+		{kind: "followup",
+		 html: h => `<code>graph_layout_compute</code> fills <code>chan_offset</code>, but no drawing code reads it; either route edges through it or remove it.`},
+		{kind: "followup", when: ["wire_props >c str", "!wire_props >h str"],
+		 html: h => `Hidden dependency: <code>wire_props.c</code> uses <code>str</code>, but <code>wire_props.h</code> doesn't include <code>str.h</code>.`},
+		{kind: "followup", when: ["wires >c leiden", "!wires >h leiden", "wires >c sec_analysis", "!wires >h sec_analysis"],
+		 html: h => `Hidden dependencies: <code>wires.c</code> uses <code>leiden</code> and <code>sec_analysis</code>, but <code>wires.h</code> includes neither (add them, or mark them private).`},
+		{kind: "followup",
+		 html: h => `Rename <code>MUZE_HEATMAP_GRID_W_MAX</code>/<code>_H_MAX</code> (<code>ui_heatmap.h</code>) to the <code>MUZE_MAX_*</code> pattern.`},
+
+		{kind: "caveat", html: h =>
+		 `Link-level dependencies (a call into another module through a declaration that isn't in that module's own header) are not checked: brx reads only <code>#include</code> lines. The last manual scan (2026-10-06) found none; every cross-module call went through the callee's own header.`},
+	],
+};
+/* END CONFIG: brx */
+</script>
+<script>
+/* ==== brx page: everything below is the same in every report ==== */
+"use strict";
+const esc    = s => String(s).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
+const code   = s => `<code>${esc(s)}</code>`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : /(s|x|ch|sh)$/.test(w) ? "es" : "s"}`;
+const typeOf = v => Array.isArray(v) ? "array" : typeof v;
+
+/* `when` conditions in NOTES: "x > y", "x >k y", "node x", each optionally negated */
+const COND = /^(!?)\s*(?:node\s+(\S+)|(\S*)\s*>(\w*)\s+(\S+))$/;
+/* note kinds, in page order: section title, class when it holds, label when a condition fails, before the checks? */
+const NOTE_KINDS = {
+	finding:  {title: "Findings",        cls: "",   failed: "no longer true", before: true},
+	resolved: {title: "Resolved",        cls: "ok", failed: "regressed",      before: true},
+	followup: {title: "Open follow-ups", cls: "",   failed: "may be done",    before: true},
+	caveat:   {title: "How to read this", cls: "",  failed: "stale",          before: false},
+};
+
+/* ---- config: the project's config file (const BRX_CONFIG = {...}), copied in
+ * by the generator. Every key is optional; these are the defaults. ---- */
+const CONFIG_DEFAULTS = {TITLE: "Project", AREA_DEPTH: {}, COMPONENTS: [], RANK_NAMES: {}, EXPECT_LEAF: [], EXPECT_ROOTS: [],
+	OWN_HEADER_ONLY: false, PRIVATE_INCLUDES: {}, PURE_COMPONENTS: [], INFRA_LIBS: [], GENERATIONS: [], NOTES: []};
+const HAS_CONFIG = typeof BRX_CONFIG !== "undefined";
+const CONFIG_ERRORS = !HAS_CONFIG ? (BRX.tool ? [`the config file doesn't define ${code("const BRX_CONFIG = {…};")}`] : [])
+	: typeOf(BRX_CONFIG) !== "object" || BRX_CONFIG === null ? [`${code("BRX_CONFIG")} must be an object`]
+	: Object.entries(BRX_CONFIG).flatMap(([k, v]) =>
+		!(k in CONFIG_DEFAULTS) ? [`config: unknown key ${code(k)}; the keys are ${Object.keys(CONFIG_DEFAULTS).map(code).join(", ")}`]
+		: v === null || typeOf(v) !== typeOf(CONFIG_DEFAULTS[k]) ? [`config: ${code(k)} must be ${typeOf(CONFIG_DEFAULTS[k]) === "array" ? "a list" : `a ${typeOf(CONFIG_DEFAULTS[k])}`}`]
+		: []);
+const CFG = CONFIG_ERRORS.length || !HAS_CONFIG ? CONFIG_DEFAULTS : {...CONFIG_DEFAULTS, ...BRX_CONFIG};
+const {TITLE, AREA_DEPTH, COMPONENTS, RANK_NAMES, EXPECT_LEAF, EXPECT_ROOTS, OWN_HEADER_ONLY, PRIVATE_INCLUDES, PURE_COMPONENTS, INFRA_LIBS, GENERATIONS, NOTES} = CFG;
+
+/* ---- loader: the only reader of BRX; returns {errors} or the model ---- */
+function load(B) {
+	if (CONFIG_ERRORS.length) return {errors: CONFIG_ERRORS};
+	const errors = [], err = s => errors.push(s);
+	if (B.format !== 1) return {errors: [`format is ${esc(B.format)}; this page reads format 1`]};
+	if (typeof B.sep !== "string" || B.sep.length !== 1) err(`sep must be one character, not ${code(JSON.stringify(B.sep))}`);
+	const kinds = B.kinds || {}, facts = B.facts || {}, nodes = B.nodes || {};
+	const ids = Object.keys(nodes).sort();
+	if (B.tool === "" && !ids.length) return {empty: true};
+	if (!Object.keys(kinds).length) err("kinds is empty");
+	if (typeof B.unit !== "string" || !B.unit) err("unit is missing");
+	for (const [k, f] of Object.entries(facts)) {
+		if (!f || !("default" in f)) err(`fact ${code(k)} has no default`);
+		else if (f.labels && typeOf(f.labels) !== "object") err(`fact ${code(k)}: labels must be an object`);
+		else if ("root" in f && f.root !== true && !Array.isArray(f.root)) err(`fact ${code(k)}: root must be true or a list of values`);
+	}
+
+	const idSet = new Set(ids), sep = B.sep;
+	const reported = new Set();
+	for (const id of ids) {
+		const segs = id.split(sep);
+		if (!id || segs.some(s => !s)) { err(`node id ${code(id)} has an empty segment`); continue; }
+		for (let k = 1; k < segs.length; k++) {
+			const p = segs.slice(0, k).join(sep);
+			if (idSet.has(p) && !reported.has(p)) { reported.add(p); err(`${code(p)} is a node and also contains ${code(id)}`); }
+		}
+	}
+
+	const node = {};
+	for (const id of ids) {
+		const n = nodes[id] || {}, f = {};
+		for (const k of Object.keys(n)) if (k !== "e" && k !== "f") err(`node ${code(id)}: unknown field ${code(k)}`);
+		for (const [k, fd] of Object.entries(facts)) f[k] = fd.default;
+		for (const [k, v] of Object.entries(n.f || {})) {
+			if (!(k in facts)) err(`node ${code(id)}: undeclared fact ${code(k)}`);
+			else if (typeOf(v) !== typeOf(facts[k].default)) err(`node ${code(id)}: fact ${code(k)} should be ${typeOf(facts[k].default)}, is ${typeOf(v)}`);
+			else f[k] = v;
+		}
+		node[id] = {id, segs: id.split(sep), f, out: new Map(), in: new Map()};
+	}
+	for (const id of ids) {
+		for (const [kind, targets] of Object.entries((nodes[id] || {}).e || {})) {
+			if (!(kind in kinds)) { err(`node ${code(id)}: undeclared edge kind ${code(kind)}`); continue; }
+			const seen = new Set();
+			for (const t of targets) {
+				if (t === id) err(`node ${code(id)} depends on itself`);
+				else if (!idSet.has(t)) err(`node ${code(id)}: unknown target ${code(t)}`);
+				else if (seen.has(t)) err(`node ${code(id)}: target ${code(t)} listed twice under ${code(kind)}`);
+				else {
+					seen.add(t);
+					if (!node[id].out.has(t)) node[id].out.set(t, new Set());
+					if (!node[t].in.has(id)) node[t].in.set(id, new Set());
+					node[id].out.get(t).add(kind);
+					node[t].in.get(id).add(kind);
+				}
+			}
+		}
+	}
+
+	/* config that would make the picture meaningless */
+	const ranked = COMPONENTS.filter(c => "rank" in c).length;
+	if (ranked && ranked !== COMPONENTS.length)
+		err(`COMPONENTS: rank is set on ${ranked} of ${COMPONENTS.length} components; set it on all of them or none`);
+	const compIds = new Set();
+	for (const c of COMPONENTS) {
+		if (compIds.has(c.id)) err(`COMPONENTS: duplicate id ${code(c.id)}`);
+		compIds.add(c.id);
+		if ("role" in c && c.role !== "band" && c.role !== "side") err(`COMPONENTS: ${code(c.id)} has role ${code(c.role)}; use "band", "side" or none`);
+		if (!Array.isArray(c.members)) err(`COMPONENTS: ${code(c.id)} has no members list`);
+	}
+	for (const [i, n] of NOTES.entries()) {
+		const at = `NOTES[${i}]`;
+		if (typeOf(n) !== "object" || n === null) { err(`${at}: must be an object {kind, when?, html}`); continue; }
+		if (!(n.kind in NOTE_KINDS)) err(`${at}: kind ${code(n.kind)}; use ${Object.keys(NOTE_KINDS).map(code).join(", ")}`);
+		if (typeof n.html !== "function") err(`${at}: html must be a function, e.g. <code>html: h => \`…\`</code>`);
+		if ("when" in n && !Array.isArray(n.when)) err(`${at}: when must be a list`);
+		for (const c of Array.isArray(n.when) ? n.when : []) {
+			const p = typeof c === "string" && c.trim().match(COND);
+			if (!p) err(`${at}: bad condition ${code(c)}`);
+			else if (p[4] && !(p[4] in B.kinds)) err(`${at}: condition ${code(c)} uses edge kind ${code(p[4])}, which the generator doesn't emit`);
+		}
+	}
+
+	if (errors.length) return {errors};
+	return {B, ids, node, sep, depth: Math.max(...ids.map(id => node[id].segs.length)), mode: ranked ? "intended" : "computed"};
+}
+
+/* ---- the banner: errors stop the page; an empty template says so ---- */
+const M = load(BRX);
+{
+	const banner = document.getElementById("banner");
+	document.title = `${TITLE} Architecture`;
+	document.querySelector("h1").textContent = `${TITLE} — architecture`;
+	if (M.errors) {
+		banner.hidden = false;
+		banner.innerHTML = `<b>This page's data or config is invalid; nothing is drawn until it's fixed.</b><ul>${M.errors.map(e => `<li>${e}</li>`).join("")}</ul>`;
+	} else if (M.empty) {
+		banner.hidden = false;
+		banner.className = "banner empty";
+		banner.innerHTML = `This is the brx template, with no data. Make a report from it: ` +
+			`<code>build/brx &lt;src_dir&gt; &lt;this file&gt; &lt;config.js&gt; &lt;report.html&gt;</code> for C, ` +
+			`<code>java src/Brx.java &lt;project_dir&gt; &lt;this file&gt; &lt;config.js&gt; &lt;report.html&gt;</code> for Java.`;
+	} else banner.className = "banner";
+	if (M.errors || M.empty) {
+		document.querySelector(".bar-top").hidden = true;
+		document.getElementById("info").hidden = true;
+	}
+}
+if (!M.errors && !M.empty) main();
+
+function main() {
+/* ---- levels: every view's boxes are one of these ---- */
+const SEP = M.sep, IDS = M.ids, NODE = M.node;
+const areaDepthOf = id => {
+	const keys = Object.keys(AREA_DEPTH).filter(k => id === k || id.startsWith(k + SEP)).sort((x, y) => y.length - x.length);
+	return keys.length ? AREA_DEPTH[keys[0]] : 1;
+};
+const LEVEL = {
+	leaf:      id => id,
+	container: id => NODE[id].segs.slice(0, -1).join(SEP),
+	/* never deeper than the container, so every container sits in one area */
+	area:      id => NODE[id].segs.slice(0, Math.min(areaDepthOf(id), Math.max(1, NODE[id].segs.length - 1))).join(SEP),
+};
+const LEVEL_NOUN = {leaf: BRX.unit, container: M.depth >= 2 ? "package" : BRX.unit, area: M.depth >= 2 ? "area" : BRX.unit};
+
+/* agg(level): boxes, their leaves, and every leaf edge crossing between boxes */
+const aggCache = {};
+function agg(level) {
+	if (aggCache[level]) return aggCache[level];
+	const of = LEVEL[level], leaves = new Map(), fwd = new Map(), inv = new Map();
+	for (const id of IDS) {
+		const b = of(id);
+		if (!leaves.has(b)) { leaves.set(b, []); fwd.set(b, new Map()); inv.set(b, new Map()); }
+		leaves.get(b).push(id);
+	}
+	for (const id of IDS) for (const t of NODE[id].out.keys()) {
+		const a = of(id), b = of(t);
+		if (a === b) continue;
+		if (!fwd.get(a).has(b)) fwd.get(a).set(b, []);
+		if (!inv.get(b).has(a)) inv.get(b).set(a, []);
+		fwd.get(a).get(b).push([id, t]);
+		inv.get(b).get(a).push([id, t]);
+	}
+	const boxes = [...leaves.keys()].sort();
+	const areaOfBox = new Map(boxes.map(b => [b, LEVEL.area(leaves.get(b)[0])]));
+	return aggCache[level] = {level, of, boxes, leaves, fwd, inv, areaOfBox, deps: b => fwd.get(b) || new Map(), users: b => inv.get(b) || new Map()};
+}
+
+/* Tarjan: strongly connected sets; layer: longest path over the condensed graph */
+function sccs(nodes, succ) {
+	let next = 0;
+	const index = {}, low = {}, on = new Set(), stack = [], sets = [], sccOf = {};
+	function visit(v) {
+		index[v] = low[v] = next++;
+		stack.push(v); on.add(v);
+		for (const w of succ(v)) {
+			if (index[w] === undefined) { visit(w); low[v] = Math.min(low[v], low[w]); }
+			else if (on.has(w)) low[v] = Math.min(low[v], index[w]);
+		}
+		if (low[v] === index[v]) {
+			const set = [];
+			let w;
+			do { w = stack.pop(); on.delete(w); set.push(w); sccOf[w] = sets.length; } while (w !== v);
+			sets.push(set.sort());
+		}
+	}
+	for (const v of nodes) if (index[v] === undefined) visit(v);
+	return {sets, sccOf};
+}
+function layer(nodes, succ) {
+	const {sets, sccOf} = sccs(nodes, succ), memo = {};
+	function rk(s) {
+		if (s in memo) return memo[s];
+		memo[s] = 0;
+		let r = 0;
+		for (const v of sets[s]) for (const w of succ(v)) if (sccOf[w] !== s) r = Math.max(r, rk(sccOf[w]) + 1);
+		return memo[s] = r;
+	}
+	const rank = {};
+	for (const v of nodes) rank[v] = rk(sccOf[v]);
+	const inCycle = v => sets[sccOf[v]].length > 1;
+	return {rank, sets, sccOf, inCycle};
+}
+function closure(start, succ) {
+	const seen = new Set(), todo = [start];
+	while (todo.length) for (const w of succ(todo.pop())) if (w !== start && !seen.has(w)) { seen.add(w); todo.push(w); }
+	return seen;
+}
+
+/* ---- components ---- */
+const AREAS = agg("area").boxes;
+const compOf = {}, compById = {}, dupMembers = [];
+for (const c of COMPONENTS) {
+	compById[c.id] = c;
+	for (const a of c.members) { if (compOf[a] && compOf[a] !== c.id) dupMembers.push(a); compOf[a] = c.id; }
+}
+const unassigned     = AREAS.filter(a => !compOf[a]);
+const unknownMembers = COMPONENTS.flatMap(c => c.members).filter(a => !AREAS.includes(a));
+const comp    = a => compById[compOf[a]];
+const colorOf = a => comp(a) ? comp(a).color : "none";
+/* component graph from area edges */
+const cdeps = {};
+for (const c of COMPONENTS) cdeps[c.id] = new Map();
+for (const a of AREAS) for (const [b, es] of agg("area").deps(a)) {
+	const x = compOf[a], y = compOf[b];
+	if (!x || !y || x === y) continue;
+	if (!cdeps[x].has(y)) cdeps[x].set(y, []);
+	cdeps[x].get(y).push(...es);
+}
+/* rows for components without a role: rank (intended) or longest path (computed) */
+const MIDDLE = COMPONENTS.filter(c => !c.role).map(c => c.id);
+const compLayers = layer(MIDDLE, x => [...cdeps[x].keys()].filter(y => MIDDLE.includes(y)));
+const rowOf  = x => M.mode === "intended" ? compById[x].rank : compLayers.rank[x];
+const rankOf = a => M.mode === "intended" && comp(a) ? comp(a).rank : null;
+/* an edge from area a to area b goes up the intended layering */
+const isUp = (a, b) => rankOf(a) != null && rankOf(b) != null && rankOf(a) < rankOf(b);
+
+/* ---- box text ---- */
+const FACTS = BRX.facts, KINDS = Object.keys(BRX.kinds);
+const unitPl = n => plural(n, BRX.unit);
+/* "Service class · 17": raw string facts, then labelled facts, then loc */
+function leafSub(id) {
+	const f = NODE[id].f, raw = [], lab = [];
+	for (const [k, fd] of Object.entries(FACTS)) {
+		if (fd.labels) { if (fd.labels[f[k]] !== undefined) lab.push(fd.labels[f[k]]); }
+		else if (typeof f[k] === "string" && f[k]) raw.push(f[k]);
+	}
+	const s = [...raw, ...lab].join(" ");
+	return "loc" in FACTS ? [s, f.loc].filter(x => x !== "").join(" · ") : s;
+}
+/* dashed when a labelled fact isn't at its default (header-only, interface, ...) */
+const dashed = id => Object.entries(FACTS).some(([k, fd]) => fd.labels && NODE[id].f[k] !== fd.default);
+const dashedLabels = Object.values(FACTS).filter(fd => fd.labels)
+	.flatMap(fd => Object.entries(fd.labels).filter(([v]) => v !== String(fd.default)).map(([, l]) => l));
+/* non-default facts, labelled with their doc */
+function factLines(id) {
+	const f = NODE[id].f;
+	return Object.entries(FACTS).filter(([k, fd]) => JSON.stringify(f[k]) !== JSON.stringify(fd.default))
+		.map(([k, fd]) => `${esc(fd.doc || k)}: ${esc(fd.labels && fd.labels[f[k]] !== undefined ? fd.labels[f[k]] : Array.isArray(f[k]) ? f[k].join(", ") : f[k])}`)
+		.join(" · ");
+}
+/* edge kinds shown as a superscript when they aren't the first declared kind */
+function kindSup(es) {
+	if (KINDS.length < 2) return "";
+	const ks = new Set();
+	for (const [s, t] of es) for (const k of NODE[s].out.get(t)) ks.add(k);
+	return ks.has(KINDS[0]) ? "" : `<sup>${[...ks].map(esc).join(",")}</sup>`;
+}
+
+/* ---- view table ---- */
+const VIEWS = [
+	{id: "components", title: "Components", level: "area", group: "component", when: true},
+	{id: "layers", title: M.depth >= 2 ? "Package layers" : "Layers", level: M.depth >= 2 ? "container" : "leaf", group: "layer", when: true},
+	{id: "area", title: "Area", level: "leaf", group: "container", filter: "area", when: M.depth >= 2},
+].filter(v => v.when);
+
+const info = document.getElementById("info");
+const NS   = "http://www.w3.org/2000/svg";
+const views = {};
+let current = null, pinned = null, hit = null;
+
+function makeBox(v, id, html, cls, bg) {
+	const el = document.createElement("div");
+	el.className = "mod" + (cls ? " " + cls : "");
+	if (bg) el.style.background = bg;
+	el.innerHTML = html;
+	el.dataset.id = id;
+	v.boxes[id] = el;
+	return el;
+}
+const badge = (n, title) => n ? `<span class="badge" title="${esc(title)}">↑${n}</span>` : "";
+
+function line(v, a, b, color, w) {
+	const s  = v.stage.getBoundingClientRect(), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+	const ax = ra.left + ra.width / 2 - s.left, ay = ra.top + ra.height / 2 - s.top;
+	const bx = rb.left + rb.width / 2 - s.left, by = rb.top + rb.height / 2 - s.top;
+	let d;
+	if (Math.abs(bx - ax) > Math.abs(by - ay) * 1.5) {
+		const dir = bx > ax ? 1 : -1;
+		const x1  = ax + dir * ra.width / 2, x2 = bx - dir * rb.width / 2;
+		const dx  = Math.max(30, Math.abs(x2 - x1) / 2) * dir;
+		d = `M${x1},${ay} C${x1 + dx},${ay} ${x2 - dx},${by} ${x2},${by}`;
+	} else {
+		const dir = by > ay ? 1 : -1;
+		const y1  = ay + dir * ra.height / 2, y2 = by - dir * rb.height / 2;
+		const dy  = Math.max(30, Math.abs(y2 - y1) / 2) * dir;
+		d = `M${ax},${y1} C${ax},${y1 + dy} ${bx},${y2 - dy} ${bx},${y2}`;
+	}
+	const p = document.createElementNS(NS, "path");
+	p.setAttribute("d", d);
+	p.setAttribute("fill", "none");
+	p.setAttribute("stroke", color);
+	p.setAttribute("stroke-width", String(Math.min(7, 1.3 + Math.log2(w) * 0.9)));
+	p.setAttribute("opacity", ".7");
+	v.svg.appendChild(p);
+}
+
+/* longest-path rank of members using only edges among them */
+function innerRanks(members, succ) {
+	const set = new Set(members), r = {};
+	function visit(x, stack) {
+		if (r[x] !== undefined) return r[x];
+		if (stack.has(x)) return 0;
+		stack.add(x);
+		let n = 0;
+		for (const t of succ(x)) if (set.has(t)) n = Math.max(n, visit(t, stack) + 1);
+		stack.delete(x);
+		return r[x] = n;
+	}
+	for (const x of members) visit(x, new Set());
+	return r;
+}
+
+/* links and info for a box at an aggregated level */
+function boxFocus(g, b, extra = "") {
+	const links = [], A = g.areaOfBox;
+	/* in a flat project every box is a single leaf, whatever its level */
+	const leafLike = g.level === "leaf" || M.depth < 2;
+	for (const [t, es] of g.deps(b)) links.push({from: b, to: t, w: es.length, kind: isUp(A.get(b), A.get(t)) ? "up" : "dep"});
+	for (const [s, es] of g.users(b)) links.push({from: s, to: b, w: es.length, kind: isUp(A.get(s), A.get(b)) ? "up" : "rdep"});
+	const list = (map, up) => [...map].sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0]))
+		.map(([t, es]) => `${up(t) ? `<span class="u">↑${esc(t)}</span>` : esc(t)}${kindSup(es)}${leafLike ? "" : ` ${es.length}`}`).join(", ") || "—";
+	const k = comp(A.get(b)), leaves = g.leaves.get(b);
+	const deep = closure(b, x => g.deps(x).keys()).size, wide = closure(b, x => g.users(x).keys()).size;
+	const html = `<b class="n">${esc(b)}</b> · ${esc(LEVEL_NOUN[g.level])} · ${k ? esc(k.title) : "unassigned"}` +
+		(leafLike ? "" : ` · ${unitPl(leaves.length)}`) + extra +
+		(leafLike && factLines(b) ? `<br>${factLines(b)}` : "") + `<br>` +
+		`<span class="d">depends on (${g.deps(b).size}, ${deep} transitive):</span> ${list(g.deps(b), t => isUp(A.get(b), A.get(t)))}<br>` +
+		`<span class="r">used by (${g.users(b).size}, ${wide} transitive):</span> ${list(g.users(b), s => isUp(A.get(s), A.get(b)))}`;
+	return {links, html};
+}
+const hitsUnder = g => (b, h) => g.leaves.get(b).filter(id => h(id)).length;
+
+/* ---- group: component panels (boxes at the area level) ---- */
+function renderComponents(v) {
+	const g = agg(v.def.level);
+	v.focus = b => boxFocus(g, b);
+	v.hits  = hitsUnder(g);
+	const grid = document.createElement("div"), mainCol = document.createElement("div");
+	const side = document.createElement("div"), band = document.createElement("div");
+	grid.className = "cgrid"; mainCol.className = "cmain"; side.className = "cside"; band.className = "cband";
+	grid.append(mainCol, side);
+	v.stage.append(grid, band);
+	const maxLeaves = Math.max(...AREAS.map(a => g.leaves.get(a).length));
+	const upCount = a => [...g.deps(a)].reduce((n, [b, es]) => n + (isUp(a, b) ? es.length : 0), 0);
+
+	function panel(k, sub, cycle) {
+		const p = document.createElement("div");
+		const members = k.members.filter(a => g.leaves.has(a));
+		const ir = innerRanks(members, a => g.deps(a).keys());
+		p.className = "panel" + (cycle ? " cycle" : "");
+		p.style.background = `var(--g-${k.color})`;
+		p.style.flexGrow = String(Math.max(1, members.length));
+		p.innerHTML = `<h4>${esc(k.title)}${sub ? `<small>${esc(sub)}</small>` : ""}</h4><div class="pmods"></div>`;
+		const wrap = p.querySelector(".pmods");
+		for (const a of [...members].sort((x, y) => ir[y] - ir[x])) {
+			const n = g.leaves.get(a).length;
+			const text = M.depth >= 2
+				? `${unitPl(n)} · ${plural(new Set(g.leaves.get(a).map(LEVEL.container)).size, "pkg")}` +
+				  `<span class="size" style="width:${Math.max(8, Math.round(100 * Math.sqrt(n / maxLeaves)))}%"></span>`
+				: leafSub(a);
+			wrap.appendChild(makeBox(v, a, `${esc(a)}<small>${text}</small>${badge(upCount(a), "edges going up the intended layering")}`,
+				M.depth < 2 && dashed(a) ? "dashed" : ""));
+		}
+		return p;
+	}
+	const rows = [...new Set(MIDDLE.map(rowOf))].sort((x, y) => y - x);
+	for (const r of rows) {
+		const row = document.createElement("div");
+		row.className = "crow";
+		if (M.mode === "intended") row.innerHTML = `<div class="rank">L${r} ${esc(RANK_NAMES[r] || "")}</div>`;
+		for (const k of COMPONENTS.filter(k => !k.role && rowOf(k.id) === r)) {
+			const cyc = M.mode === "computed" && compLayers.inCycle(k.id);
+			row.appendChild(panel(k, cyc ? "depends both ways: see checks" : k.sub || "", cyc));
+		}
+		mainCol.appendChild(row);
+	}
+	for (const k of COMPONENTS.filter(k => k.role === "side")) side.appendChild(panel(k, k.sub || "used from every level"));
+	for (const k of COMPONENTS.filter(k => k.role === "band")) band.appendChild(panel(k, k.sub || "used by everything above"));
+	if (!COMPONENTS.some(k => k.role === "side")) grid.style.gridTemplateColumns = "1fr";
+	if (unassigned.length)
+		band.appendChild(panel({title: "Unassigned", color: "none", members: unassigned}, "not in any component"));
+	v.sub = `Each box is ${M.depth >= 2 ? "an area: a group of packages (see <code>AREA_DEPTH</code>)" : `a ${esc(BRX.unit)}`}, in the component ` +
+		`<code>COMPONENTS</code> puts it in. ` + (M.mode === "intended"
+			? `Rows follow each component's intended <code>rank</code>; a higher row may use a lower one, and red edges and badges go the wrong way.`
+			: `Rows are computed from the dependencies between components, so a row only depends on rows below it; components that depend on each other share a row and get a dashed border.`) +
+		` Hover a box to see its dependencies, click to pin${M.depth >= 2 ? ", double-click to open the area" : ""}.`;
+	v.legend = compLegend() + edgeLegend() + (M.depth < 2 ? dashedLegend() : "") +
+		(M.mode === "computed" ? `<span><i style="border:2px dashed var(--warn)"></i>components that depend on each other</span>` : "");
+	if (M.depth >= 2) v.open = a => location.hash = `area/${encodeURIComponent(a)}`;
+}
+
+/* ---- group: computed layers ---- */
+function renderLayers(v) {
+	const g = agg(v.def.level);
+	const ly = layer(g.boxes, b => g.deps(b).keys());
+	const cycleName = {};
+	ly.sets.filter(s => s.length > 1).sort((x, y) => y.length - x.length).forEach((s, i) => cycleName[ly.sets.indexOf(s)] = String.fromCharCode(65 + (i % 26)));
+	v.focus = b => boxFocus(g, b, ` · L${ly.rank[b]}` +
+		(ly.inCycle(b) ? ` · <span class="warn">in cycle ${cycleName[ly.sccOf[b]]} with ${ly.sets[ly.sccOf[b]].length - 1} others</span>` : ""));
+	v.hits = hitsUnder(g);
+	const compIndex = b => comp(g.areaOfBox.get(b)) ? COMPONENTS.indexOf(comp(g.areaOfBox.get(b))) : COMPONENTS.length;
+	const maxRank = Math.max(...Object.values(ly.rank));
+	for (let r = maxRank; r >= 0; r--) {
+		const bs = g.boxes.filter(b => ly.rank[b] === r)
+			.sort((a, b) => ly.inCycle(b) - ly.inCycle(a) || compIndex(a) - compIndex(b) || a.localeCompare(b));
+		if (!bs.length) continue;
+		const cyc = [...new Set(bs.map(b => ly.sccOf[b]))].filter(s => ly.sets[s].length > 1);
+		const band = document.createElement("div");
+		band.className = "band";
+		band.innerHTML = `<h2>L${r}<small>${r === 0 ? "uses nothing else" : r === maxRank ? "top" : ""}` +
+			`${cyc.map(s => `<br><span class="warn">cycle ${cycleName[s]}: ${ly.sets[s].length}</span>`).join("")}</small></h2><div class="mods"></div>`;
+		const wrap = band.querySelector(".mods");
+		for (const b of bs) {
+			const text = g.level === "leaf" ? leafSub(b) : unitPl(g.leaves.get(b).length);
+			wrap.appendChild(makeBox(v, b, `${esc(b)}<small>${text}${ly.inCycle(b) ? ` · cycle ${cycleName[ly.sccOf[b]]}` : ""}</small>`,
+				[ly.inCycle(b) ? "cyc" : "", g.level === "leaf" && dashed(b) ? "dashed" : ""].join(" ").trim(), `var(--g-${colorOf(g.areaOfBox.get(b))})`));
+		}
+		v.stage.appendChild(band);
+	}
+	v.sub = `Every ${esc(LEVEL_NOUN[g.level])}, layered by the dependencies actually in the code: each sits one layer above the highest one it uses, ` +
+		`so L0 holds the ones that use nothing else. Members of a dependency cycle can't be layered: they share a layer and get a dashed border. ` +
+		`Colour = component.${M.depth >= 2 ? " Double-click a package to open it in its area." : ""}`;
+	v.legend = compLegend() + edgeLegend() + (g.level === "leaf" ? dashedLegend() : "") +
+		`<span><i style="border:2px dashed var(--warn)"></i>in a dependency cycle</span>`;
+	if (M.depth >= 2) v.open = b => location.hash = `area/${encodeURIComponent(g.areaOfBox.get(b) + "@" + b)}`;
+}
+
+/* ---- group: one area's packages, each a panel of its leaves ---- */
+function renderArea(v, A) {
+	if (v.area === A) return;
+	v.area = A;
+	v.boxes = {};
+	v.stage.replaceChildren(v.svg);
+	const ga = agg("area"), gc = agg("container");
+	const pkgs = gc.boxes.filter(p => gc.areaOfBox.get(p) === A);
+	const k = comp(A);
+	const tab = document.querySelector('#tabs button[data-view="area"]');
+	tab.disabled = false;
+	tab.textContent = `Area: ${A}`;
+	v.crumbs.innerHTML = `<a href="#">Components</a> › <b>${esc(A)}</b><small>${k ? esc(k.title) : "unassigned"} · ` +
+		`${unitPl(ga.leaves.get(A).length)} in ${plural(pkgs.length, "package")}</small>` +
+		`<select aria-label="Jump to area">${AREAS.map(a => `<option${a === A ? " selected" : ""}>${esc(a)}</option>`).join("")}</select>`;
+	v.crumbs.querySelector("select").addEventListener("change", e => location.hash = `area/${encodeURIComponent(e.target.value)}`);
+
+	v.focus = id => {
+		const links = [];
+		if (id.startsWith("out:") || id.startsWith("in:")) {
+			const out = id.startsWith("out:"), b = id.slice(out ? 4 : 3);
+			const es = (out ? ga.deps(A) : ga.users(A)).get(b) || [];
+			const per = new Map();
+			for (const e of es) { const x = out ? e[0] : e[1]; per.set(x, (per.get(x) || 0) + 1); }
+			const kind = out ? (isUp(A, b) ? "up" : "dep") : (isUp(b, A) ? "up" : "rdep");
+			for (const [x, n] of per) links.push(out ? {from: x, to: id, w: n, kind} : {from: id, to: x, w: n, kind});
+			const head = out ? `${esc(A)} → ${esc(b)}` : `${esc(b)} → ${esc(A)}`;
+			return {links, html: `<a class="open" href="#area/${encodeURIComponent(b)}">Open ${esc(b)} →</a>` +
+				`<b class="n">${kind === "up" ? `<span class="u">↑ ${head}</span>` : head}</b> · ${plural(es.length, "edge")}` +
+				`<ul>${es.map(([s, t]) => `<li>${code(s)} → ${code(t)}</li>`).join("")}</ul>`};
+		}
+		const n = NODE[id];
+		const byArea = ids => {
+			const m = new Map();
+			for (const t of ids) { const a = LEVEL.area(t); if (!m.has(a)) m.set(a, []); m.get(a).push(t); }
+			return [...m].sort((x, y) => (y[0] === A) - (x[0] === A) || y[1].length - x[1].length);
+		};
+		for (const [a, ts] of byArea(n.out.keys())) {
+			if (a === A) ts.forEach(t => links.push({from: id, to: t, w: 1, kind: "dep"}));
+			else links.push({from: id, to: "out:" + a, w: ts.length, kind: isUp(A, a) ? "up" : "dep"});
+		}
+		for (const [a, ts] of byArea(n.in.keys())) {
+			if (a === A) ts.forEach(t => links.push({from: t, to: id, w: 1, kind: "rdep"}));
+			else links.push({from: "in:" + a, to: id, w: ts.length, kind: isUp(a, A) ? "up" : "rdep"});
+		}
+		const fmt = (ids, up) => byArea(ids).map(([a, ts]) => {
+			const names = ts.map(t => `<code title="${esc(t)}">${esc(NODE[t].segs.at(-1))}</code>`).join(", ");
+			return a === A ? `<i>this area:</i> ${names}` : `${up(a) ? `<span class="u">↑${esc(a)}</span>` : esc(a)}: ${names}`;
+		}).join(" · ") || "—";
+		return {links, html: `<b class="n">${esc(id)}</b> · ${esc(BRX.unit)}${factLines(id) ? ` · ${factLines(id)}` : ""}<br>` +
+			`<span class="d">depends on (${n.out.size}):</span> ${fmt(n.out.keys(), a => isUp(A, a))}<br>` +
+			`<span class="r">used by (${n.in.size}):</span> ${fmt(n.in.keys(), a => isUp(a, A))}`};
+	};
+	v.hits = (id, h) => id.includes(":") ? ga.leaves.get(id.slice(id.indexOf(":") + 1)).filter(x => h(x)).length : +h(id);
+
+	function chips(title, sub, map, prefix, up) {
+		const ext = document.createElement("div");
+		ext.className = "ext";
+		ext.innerHTML = `<h2>${title}<small>${sub}</small></h2><div class="mods"></div>`;
+		const wrap = ext.querySelector(".mods");
+		for (const [b, es] of [...map].sort((x, y) => y[1].length - x[1].length)) {
+			const el = makeBox(v, prefix + b, `${esc(b)}<small>${plural(es.length, "edge")}</small>`, up(b) ? "upchip" : "", `var(--g-${colorOf(b)})`);
+			el.addEventListener("click", e => { e.stopPropagation(); location.hash = `area/${encodeURIComponent(b)}`; });
+			wrap.appendChild(el);
+		}
+		if (!map.size) wrap.innerHTML = `<small>none</small>`;
+		return ext;
+	}
+	v.stage.appendChild(chips("Used by", "areas depending on this one", ga.users(A), "in:", b => isUp(b, A)));
+	const ly = layer(pkgs, p => [...gc.deps(p).keys()].filter(q => gc.areaOfBox.get(q) === A));
+	const rowsEl = document.createElement("div");
+	rowsEl.className = "prows";
+	for (let r = Math.max(...pkgs.map(p => ly.rank[p])); r >= 0; r--) {
+		const ps = pkgs.filter(p => ly.rank[p] === r);
+		if (!ps.length) continue;
+		const row = document.createElement("div");
+		row.className = "crow";
+		for (const p of ps) {
+			const members = gc.leaves.get(p);
+			const ir = innerRanks(members, id => NODE[id].out.keys());
+			const panel = document.createElement("div");
+			const rel = p === A ? p : p.slice(A.length + 1) || p;
+			panel.className = "panel pkg" + (ly.inCycle(p) ? " cycle" : "");
+			panel.dataset.pkg = p;
+			panel.style.flexGrow = String(Math.max(1, Math.sqrt(members.length)));
+			panel.innerHTML = `<h4>${esc(rel)}<small>${unitPl(members.length)}` +
+				`${ly.inCycle(p) ? ` · <span class="warn">cycle with ${ly.sets[ly.sccOf[p]].filter(q => q !== p).map(q => esc(q.slice(A.length + 1) || q)).join(", ")}</span>` : ""}</small></h4>` +
+				`<div class="pmods small"></div>`;
+			const wrap = panel.querySelector(".pmods");
+			for (const id of [...members].sort((x, y) => ir[y] - ir[x] || x.localeCompare(y))) {
+				const ups = [...NODE[id].out.keys()].filter(t => isUp(A, LEVEL.area(t))).length;
+				wrap.appendChild(makeBox(v, id,
+					`${esc(NODE[id].segs.at(-1)).replace(/([a-z0-9])([A-Z])/g, "$1<wbr>$2")}<small>${esc(leafSub(id))}</small>` +
+					badge(ups, "dependencies going up the intended layering"), dashed(id) ? "dashed" : ""));
+			}
+			row.appendChild(panel);
+		}
+		rowsEl.appendChild(row);
+	}
+	v.stage.appendChild(rowsEl);
+	v.stage.appendChild(chips("Depends on", "areas this one uses", ga.deps(A), "out:", b => isUp(A, b)));
+	if (pinned && !v.boxes[pinned]) pinned = null;
+}
+
+/* ---- legends ---- */
+const compLegend = () => COMPONENTS.map(k => `<span><i style="background:var(--g-${k.color})"></i>${esc(k.title)}</span>`).join("");
+const edgeLegend = () => `<span><i class="line"></i>depends on</span><span><i class="line r"></i>depended on by</span>` +
+	(M.mode === "intended" ? `<span><i class="line u"></i>against the intended layering</span>` : "");
+const dashedLegend = () => dashedLabels.length ? `<span><i style="border-style:dashed"></i>${dashedLabels.map(esc).join(" / ")}</span>` : "";
+
+/* ---- build the views from the table ---- */
+{
+	const tabs = document.getElementById("tabs"), host = document.getElementById("views");
+	for (const def of VIEWS) {
+		const b = document.createElement("button");
+		b.setAttribute("role", "tab");
+		b.dataset.view = def.id;
+		b.textContent = def.title;
+		if (def.filter) b.disabled = true;
+		tabs.appendChild(b);
+		const sec = document.createElement("section");
+		sec.className = "view";
+		sec.id = `view-${def.id}`;
+		sec.hidden = true;
+		sec.innerHTML = (def.filter ? `<div class="crumbs"></div>` : "") +
+			`<p class="sub"></p><div class="legend"></div><div class="stage"><svg class="edges"></svg></div>`;
+		host.appendChild(sec);
+		const stage = sec.querySelector(".stage");
+		const v = views[def.id] = {def, sec, stage, svg: stage.querySelector(".edges"), boxes: {}, crumbs: sec.querySelector(".crumbs")};
+		if (def.group === "component") renderComponents(v);
+		else if (def.group === "layer") renderLayers(v);
+		else {
+			v.sub = `The area's packages, each a panel of its ${esc(plural(2, BRX.unit).slice(2))}. Panel rows are computed from the dependencies ` +
+				`between the packages, so the top row uses the rows below it; dashed panels are in a package cycle. The areas that use this one ` +
+				`and the areas it uses appear as chips above and below. Hover to see edges, click to pin, click a chip to go to that area.`;
+			v.legend = edgeLegend() + dashedLegend() +
+				(M.mode === "intended" ? `<span><i style="border:2px solid var(--up)"></i>chip across the layering the wrong way</span>` : "");
+		}
+		sec.querySelector("p.sub").innerHTML = v.sub;
+		sec.querySelector(".legend").innerHTML = v.legend;
+		wire(v);
+	}
+}
+
+/* ---- interaction ---- */
+function clear(v) {
+	v.svg.replaceChildren();
+	v.stage.classList.remove("focus");
+	for (const el of Object.values(v.boxes)) el.classList.remove("sel", "dep", "rdep", "up");
+}
+function show(id) {
+	const v = current;
+	clear(v);
+	if (!v.boxes[id]) return;
+	const {links, html} = v.focus(id);
+	const css    = getComputedStyle(document.documentElement);
+	const colors = {dep: css.getPropertyValue("--dep"), rdep: css.getPropertyValue("--rdep"), up: css.getPropertyValue("--up")};
+	v.stage.classList.add("focus");
+	v.boxes[id].classList.add("sel");
+	for (const l of links) {
+		if (!v.boxes[l.from] || !v.boxes[l.to]) continue;
+		v.boxes[l.from === id ? l.to : l.from].classList.add(l.kind);
+		line(v, v.boxes[l.from], v.boxes[l.to], colors[l.kind], l.w);
+	}
+	info.innerHTML = html;
+}
+function idle() { info.textContent = "Hover a box."; }
+function wire(v) {
+	v.stage.addEventListener("mouseover", e => { const el = e.target.closest(".mod"); if (el && !pinned) show(el.dataset.id); });
+	v.stage.addEventListener("mouseout", e => {
+		if (!pinned && e.target.closest(".mod") && !e.relatedTarget?.closest?.(".mod")) { clear(v); idle(); }
+	});
+	v.stage.addEventListener("click", e => {
+		const el = e.target.closest(".mod");
+		if (!el) { pinned = null; clear(v); idle(); return; }
+		pinned = pinned === el.dataset.id ? null : el.dataset.id;
+		pinned ? show(pinned) : (clear(v), idle());
+	});
+	v.stage.addEventListener("dblclick", e => { const el = e.target.closest(".mod"); if (el && v.open) v.open(el.dataset.id); });
+}
+
+/* ---- search, tabs, routing ---- */
+function applySearch() {
+	const v = current;
+	v.stage.classList.toggle("searching", !!hit);
+	for (const [id, el] of Object.entries(v.boxes)) {
+		const n = hit ? v.hits(id, hit) : 0;
+		el.classList.toggle("hit", n > 0);
+		el.title = n ? `${n} matching` : "";
+	}
+}
+document.getElementById("q").addEventListener("input", e => {
+	const s = e.target.value.trim();
+	let re = null;
+	if (s) try { re = new RegExp(s, "i"); } catch (x) { re = new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); }
+	hit = re ? id => re.test(id) : null;
+	applySearch();
+});
+function select(name) {
+	for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.view === name));
+	for (const n in views) views[n].sec.hidden = n !== name;
+	if (current) clear(current);
+	pinned = null;
+	current = views[name];
+	idle();
+	applySearch();
+}
+for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => {
+	location.hash = b.dataset.view === "area" ? `area/${encodeURIComponent(views.area.area)}` : b.dataset.view === VIEWS[0].id ? "" : b.dataset.view;
+});
+function route() {
+	const h = decodeURIComponent(location.hash.slice(1));
+	if (views.area && h.startsWith("area/")) {
+		const [a, p] = h.slice(5).split("@");
+		if (AREAS.includes(a)) {
+			renderArea(views.area, a);
+			select("area");
+			const panel = p && views.area.stage.querySelector(`[data-pkg="${CSS.escape(p)}"]`);
+			if (panel) {
+				panel.scrollIntoView({block: "center"});
+				panel.classList.add("flash");
+				setTimeout(() => panel.classList.remove("flash"), 2500);
+			}
+			return;
+		}
+	}
+	select(views[h] && !views[h].def.filter ? h : VIEWS[0].id);
+}
+addEventListener("hashchange", route);
+addEventListener("resize", () => { if (pinned) show(pinned); else clear(current); });
+route();
+
+/* ---- check helpers ---- */
+const fold = (summary, body) => `<details><summary>${summary}</summary>${body}</details>`;
+const countBy = (xs, key) => {
+	const m = new Map();
+	for (const x of xs) m.set(key(x), (m.get(key(x)) || 0) + 1);
+	return [...m].sort((x, y) => y[1] - x[1] || String(x[0]).localeCompare(String(y[0])));
+};
+const edgeText = ([s, t]) => `${code(s)} → ${code(t)}`;
+const edgeSample = (es, n = 8) => es.slice(0, n).map(edgeText).join("; ") + (es.length > n ? `; … ${es.length - n} more` : "");
+const areaLink = a => M.depth >= 2 ? `<a href="#area/${encodeURIComponent(a)}">${esc(a)}</a>` : code(a);
+const leafLink = id => M.depth >= 2
+	? `<a href="#area/${encodeURIComponent(LEVEL.area(id) + "@" + LEVEL.container(id))}" title="${esc(id)}"><code>${esc(NODE[id].segs.at(-1))}</code></a>` : code(id);
+const codeList = (ids, max = 30) => ids.length > max
+	? fold(plural(ids.length, BRX.unit), ids.map(leafLink).join(", ")) : ids.map(leafLink).join(", ") || "—";
+const L = a => rankOf(a) != null ? ` <small>L${rankOf(a)}</small>` : "";
+/* leaves set as entry points by a fact marked root (true: any non-default value; list: those values) */
+const isRoot = id => EXPECT_ROOTS.includes(id) || Object.entries(FACTS).some(([k, fd]) =>
+	fd.root === true ? JSON.stringify(NODE[id].f[k]) !== JSON.stringify(fd.default) : Array.isArray(fd.root) && fd.root.includes(NODE[id].f[k]));
+const upEdges = () => {
+	const ups = [];
+	for (const a of AREAS) for (const [b, es] of agg("area").deps(a)) if (isUp(a, b)) ups.push([a, b, es]);
+	return ups.sort((x, y) => y[2].length - x[2].length);
+};
+
+/* ---- check table: each row runs only when its needs are met ---- */
+const CHECKS = [
+	{id: "summary", title: "Summary", needs: {}, run: () => {
+		const edges = IDS.reduce((n, id) => n + NODE[id].out.size, 0);
+		const levels = M.depth >= 2
+			? `${unitPl(IDS.length)} in ${plural(agg("container").boxes.length, "package")} and ${plural(AREAS.length, "area")}`
+			: unitPl(IDS.length);
+		return `<p>${levels}, ${edges.toLocaleString()} dependencies between them` +
+			(BRX.root ? ` (ids drop the prefix <code>${esc(BRX.root)}</code>)` : "") + `, from <code>${esc(BRX.tool)}</code>.</p>`;
+	}},
+
+	{id: "components", title: "Component config", needs: {}, run: () => {
+		let h = "<ul>";
+		if (!COMPONENTS.length) h += `<li class="warn">✗ <code>COMPONENTS</code> is empty: every ${esc(LEVEL_NOUN.area)} is unassigned</li>`;
+		else if (unassigned.length) h += `<li class="warn">✗ not in any component: ${unassigned.map(areaLink).join(", ")}</li>`;
+		if (dupMembers.length) h += `<li class="warn">✗ in more than one component: ${dupMembers.map(code).join(", ")}</li>`;
+		if (unknownMembers.length) h += `<li class="warn">✗ listed in a component but not ${M.depth >= 2 ? "an area" : `a ${esc(BRX.unit)}`}: ${unknownMembers.map(code).join(", ")}</li>`;
+		if (COMPONENTS.length && !unassigned.length && !dupMembers.length && !unknownMembers.length)
+			h += `<li class="ok">✓ every ${esc(LEVEL_NOUN.area)} is in exactly one component</li>`;
+		for (const c of COMPONENTS.filter(c => c.role)) {
+			const allowed = c.role === "band" ? ["band"] : ["band", "side"];
+			const bad = [...cdeps[c.id]].filter(([b]) => !allowed.includes(compById[b].role));
+			h += bad.length
+				? `<li class="warn">✗ ${esc(c.title)} reaches up into ${bad.map(([b, es]) => `${esc(compById[b].title)} (${edgeSample(es, 4)})`).join("; ")}</li>`
+				: `<li class="ok">✓ ${esc(c.title)} depends only on ${c.role === "band" ? "band components" : "band and side components"}</li>`;
+		}
+		if (M.mode === "computed" && MIDDLE.length) {
+			const cyc = compLayers.sets.filter(s => s.length > 1);
+			for (const set of cyc) {
+				const pairs = [];
+				for (const a of set) for (const [b, es] of cdeps[a]) if (set.includes(b)) pairs.push(`${esc(compById[a].title)} → ${esc(compById[b].title)}: ${edgeSample(es, 4)}`);
+				h += `<li class="warn">✗ components depend on each other: ${pairs.join("; ")}</li>`;
+			}
+			if (!cyc.length) {
+				const byRow = {};
+				for (const a of MIDDLE) (byRow[rowOf(a)] = byRow[rowOf(a)] || []).push(compById[a].title);
+				h += `<li class="ok">✓ components form a strict stack, bottom to top: ` +
+					Object.keys(byRow).sort((x, y) => x - y).map(r => byRow[r].map(esc).join(" / ")).join(" → ") + `</li>`;
+			}
+		}
+		return h + "</ul>";
+	}},
+
+	{id: "leaves", title: "Expected leaves", needs: {config: ["EXPECT_LEAF"]}, run: () => {
+		let h = "<ul>";
+		for (const m of EXPECT_LEAF) {
+			if (!NODE[m]) { h += `<li class="warn">✗ ${code(m)} is listed in <code>EXPECT_LEAF</code> but is not a ${esc(BRX.unit)}</li>`; continue; }
+			const n = NODE[m].out.size;
+			h += n === 0
+				? `<li class="ok">✓ ${code(m)} depends on nothing in the project (used by ${closure(m, x => NODE[x].in.keys()).size} transitively)</li>`
+				: `<li class="warn">✗ ${code(m)} depends on ${[...NODE[m].out.keys()].map(code).join(", ")}</li>`;
+		}
+		const leaves = IDS.filter(id => NODE[id].out.size === 0);
+		return h + `</ul><p>Actual leaves: ${codeList(leaves)}</p>`;
+	}},
+
+	{id: "cycles", title: "Cycles", needs: {}, run: () => {
+		const levels = M.depth >= 2 ? ["area", "container", "leaf"] : ["leaf"];
+		let h = "<ul>";
+		for (const level of levels) {
+			const g = agg(level);
+			const sets = sccs(g.boxes, b => g.deps(b).keys()).sets.filter(s => s.length > 1).sort((x, y) => y.length - x.length);
+			const noun = LEVEL_NOUN[level];
+			if (!sets.length) { h += `<li class="ok">✓ no ${esc(noun)} cycles</li>`; continue; }
+			sets.forEach((s, i) => h += `<li class="warn">${esc(noun)} cycle ${String.fromCharCode(65 + (i % 26))}: ${plural(s.length, noun)}` +
+				(level === "container" ? ` in ${plural(new Set(s.map(b => g.areaOfBox.get(b))).size, "area")}` : "") + ` ` +
+				fold("members", s.map(level === "area" ? areaLink : code).join(", ")) + `</li>`);
+		}
+		return h + "</ul>";
+	}},
+
+	{id: "mutual", title: "Pairs that depend on each other", needs: {}, run: () => {
+		const g = agg("area"), mutual = [];
+		for (const a of AREAS) for (const [b, es] of g.deps(a)) if (a < b && g.deps(b).has(a)) mutual.push([a, b, es, g.deps(b).get(a)]);
+		mutual.sort((x, y) => Math.min(y[2].length, y[3].length) - Math.min(x[2].length, x[3].length));
+		if (!mutual.length) return `<p class="ok">✓ no two ${esc(plural(2, LEVEL_NOUN.area).slice(2))} depend on each other.</p>`;
+		return `<p>${plural(mutual.length, "pair")}. The smaller count is usually the edge to cut.</p><table>` +
+			mutual.map(([a, b, x, y]) => `<tr><td class="n">${x.length}</td><td>${areaLink(a)} ⇄ ${areaLink(b)}</td><td class="n">${y.length}</td>` +
+				`<td>${fold("edges", `<ul>${[...x, ...y].map(e => `<li>${edgeText(e)}</li>`).join("")}</ul>`)}</td></tr>`).join("") + `</table>`;
+	}},
+
+	{id: "up", title: "Edges against the intended layering", needs: {mode: "intended"}, run: () => {
+		const ups = upEdges();
+		if (!ups.length) return `<p class="ok">✓ no edge goes from a lower rank to a higher one.</p>`;
+		let h = `<p>${plural(ups.reduce((n, u) => n + u[2].length, 0), "edge")} across ${plural(ups.length, "pair")} point from a lower rank to a higher one. ` +
+			`The packages they land in show where the misplaced types live: edges into a single package often mean that package is in the wrong area.</p><table>`;
+		for (const [a, b, es] of ups) {
+			const into = countBy(es, e => LEVEL.container(e[1]) || e[1]).map(([p, n]) => `${esc(p)} ${n}`).join(", ");
+			h += `<tr><td class="n">${es.length}</td><td>${areaLink(a)}${L(a)} → ${areaLink(b)}${L(b)}</td>` +
+				`<td>${fold(`into ${into}`, `<ul>${es.map(e => `<li>${edgeText(e)}</li>`).join("")}</ul>`)}</td></tr>`;
+		}
+		return h + `</table>`;
+	}},
+
+	{id: "sole", title: "Used from one other area only", needs: {depth: 2}, run: () => {
+		const soleArea = id => {
+			const users = new Set([...NODE[id].in.keys()].map(LEVEL.area));
+			return users.size === 1 && !users.has(LEVEL.area(id)) ? [...users][0] : null;
+		};
+		const sole = IDS.filter(soleArea);
+		let h = `<p>${plural(sole.length, BRX.unit)} whose every user lives in one other area: candidates to move next to their users.</p><table>`;
+		for (const [k, n] of countBy(sole, id => `${LEVEL.area(id)}\u0000${soleArea(id)}`)) {
+			const [a, b] = k.split("\u0000");
+			h += `<tr><td class="n">${n}</td><td>${areaLink(a)} → used only by ${areaLink(b)}</td>` +
+				`<td>${fold(esc(plural(2, BRX.unit).slice(2)), sole.filter(id => LEVEL.area(id) === a && soleArea(id) === b).map(leafLink).join(", "))}</td></tr>`;
+		}
+		return h + `</table>`;
+	}},
+
+	{id: "unreferenced", title: "Nothing names it", needs: {}, run: () => {
+		const unref = IDS.filter(id => !NODE[id].in.size && !isRoot(id));
+		/* what marks an entry point: a fact's doc (root: true), or the labels of its root values */
+		const roots = Object.entries(FACTS).filter(([, fd]) => fd.root)
+			.flatMap(([k, fd]) => fd.root === true ? [fd.doc || k] : fd.root.map(v => (fd.labels && fd.labels[v]) || `${k} ${v}`));
+		const marked = (roots.length ? `, not an entry point (${roots.map(esc).join(", ")})` : "") + `, and not in <code>EXPECT_ROOTS</code>`;
+		if (!unref.length) return `<p class="ok">✓ every ${esc(BRX.unit)} has an incoming dependency${roots.length ? " or is an entry point" : ""}.</p>`;
+		let h = `<p>${plural(unref.length, BRX.unit)} with no incoming dependency${marked}. ` +
+			`Code reached only by reflection, wiring or the linker can still use them, so these are leads, not verdicts.</p>`;
+		if (M.depth < 2) return h + `<p>${codeList(unref)}</p>`;
+		h += `<table>`;
+		for (const [a, n] of countBy(unref, LEVEL.area))
+			h += `<tr><td class="n">${n}</td><td>${areaLink(a)}</td><td>${fold(esc(plural(2, BRX.unit).slice(2)), unref.filter(id => LEVEL.area(id) === a).map(leafLink).join(", "))}</td></tr>`;
+		return h + `</table>`;
+	}},
+
+	{id: "fan", title: "Most used and most dependencies", needs: {}, run: () => {
+		const top = key => [...IDS].sort((x, y) => key(y) - key(x) || x.localeCompare(y)).slice(0, 12)
+			.map(id => `<li>${leafLink(id)}${M.depth >= 2 ? ` <small>${esc(LEVEL.area(id))}</small>` : ""} ${key(id)}</li>`).join("");
+		return `<table><tr><th>Most used (fan-in)</th><th>Most dependencies (fan-out)</th></tr>` +
+			`<tr><td><ol>${top(id => NODE[id].in.size)}</ol></td><td><ol>${top(id => NODE[id].out.size)}</ol></td></tr></table>`;
+	}},
+
+	{id: "largest", title: "Largest", needs: {facts: ["loc"]}, run: () =>
+		`<ol>${[...IDS].sort((x, y) => NODE[y].f.loc - NODE[x].f.loc || x.localeCompare(y)).slice(0, 12)
+			.map(id => `<li>${leafLink(id)}${M.depth >= 2 ? ` <small>${esc(LEVEL.area(id))}</small>` : ""} ${NODE[id].f.loc}</li>`).join("")}</ol>`},
+
+	{id: "framework", title: "Framework imports in pure components", needs: {facts: ["libs"], config: ["PURE_COMPONENTS", "INFRA_LIBS"]}, run: () => {
+		const leaks = id => comp(LEVEL.area(id)) && PURE_COMPONENTS.includes(compOf[LEVEL.area(id)]) ? NODE[id].f.libs.filter(l => INFRA_LIBS.includes(l)) : [];
+		const leaky = IDS.filter(id => leaks(id).length);
+		let h = `<p>${PURE_COMPONENTS.map(id => esc(compById[id] ? compById[id].title : id)).join(" / ")} should not import ${INFRA_LIBS.map(code).join(", ")}.</p><ul>`;
+		for (const id of PURE_COMPONENTS.filter(id => !compById[id]))
+			h += `<li class="warn">✗ <code>PURE_COMPONENTS</code> names ${code(id)}, which is not a component id</li>`;
+		for (const [lib, n] of countBy(leaky.flatMap(leaks), x => x))
+			h += `<li class="warn">${esc(lib)}: ${n} ${fold(esc(plural(2, BRX.unit).slice(2)), leaky.filter(id => leaks(id).includes(lib)).map(leafLink).join(", "))}</li>`;
+		if (!leaky.length) h += `<li class="ok">✓ none</li>`;
+		return h + `</ul>`;
+	}},
+
+	{id: "generations", title: "Parallel generations", needs: {config: ["GENERATIONS"]}, run: () => {
+		let h = `<p>Where each generation of a duplicated flow lives (matched against ids). Spread across many areas means a change to the flow touches all of them.</p><ul>`;
+		for (const g of GENERATIONS) {
+			const ms = IDS.filter(id => g.re.test(id));
+			h += `<li><b>${esc(g.title)}</b> <code>${esc(String(g.re))}</code>: ${unitPl(ms.length)} in ` +
+				`${countBy(ms, LEVEL.area).map(([a, n]) => `${areaLink(a)} ${n}`).join(", ") || "—"} ${fold(esc(plural(2, BRX.unit).slice(2)), ms.map(leafLink).join(", "))}</li>`;
+		}
+		return h + `</ul>`;
+	}},
+
+	{id: "includes", title: ".c files including more than their own header", needs: {kinds: ["h", "c"], facts: ["hdr"], config: ["OWN_HEADER_ONLY"]}, run: () => {
+		const hTargets = id => [...NODE[id].out].filter(([, ks]) => ks.has("h")).map(([t]) => t);
+		/* everything the .c includes, including headers its own .h already includes */
+		const cOnly = id => [...NODE[id].out].filter(([, ks]) => ks.has("c")).map(([t]) => t);
+		const viol = IDS.filter(id => NODE[id].f.hdr === FACTS.hdr.default && cOnly(id).length);
+		let h = `<p>Convention says a .c includes only its own .h. Redundant includes (already pulled in through the header) are harmless. ` +
+			`Private ones are deliberate (<code>PRIVATE_INCLUDES</code>): the header's interface doesn't need them. Anything else is a hidden dependency.</p><ul>`;
+		for (const m of viol) {
+			const viaHeader = new Set(hTargets(m).flatMap(t => [t, ...closure(t, hTargets)]));
+			const priv = PRIVATE_INCLUDES[m] || [];
+			const extra = cOnly(m).filter(t => !viaHeader.has(t));
+			const hidden = extra.filter(t => !priv.includes(t)), kept = extra.filter(t => priv.includes(t));
+			h += `<li><code>${esc(m)}.c</code> → ${cOnly(m).map(esc).join(", ")}` +
+				(hidden.length ? ` — <span class="warn">not reachable through ${esc(m)}.h: ${hidden.map(esc).join(", ")}</span>` : "") +
+				(kept.length ? ` — <span class="ok">private by choice: ${kept.map(esc).join(", ")}</span>` : "") +
+				(!extra.length ? ` <span class="ok">(all redundant)</span>` : "") + `</li>`;
+		}
+		if (!viol.length) h += `<li class="ok">✓ none</li>`;
+		return h + `</ul>`;
+	}},
+];
+
+/* ---- notes: hand-written, each kept honest by its `when` conditions ---- */
+const under = (id, x) => !x || id === x || id.startsWith(x + SEP);
+/* leaf edges from under x (but not under y) into y, optionally of one kind */
+const between = (x, y, kind) => IDS.filter(id => under(id, x) && !under(id, y))
+	.flatMap(id => [...NODE[id].out].filter(([t, ks]) => under(t, y) && (!kind || ks.has(kind))).map(([t]) => [id, t]));
+const leafLayers = layer(IDS, id => NODE[id].out.keys());
+/* what a note's html gets: everything it may compute with */
+const NOTE_HELPERS = Object.freeze({
+	between, code, edgeText,
+	ids: IDS,
+	closure: id => closure(id, x => NODE[x].out.keys()),
+	users: id => closure(id, x => NODE[x].in.keys()),
+	rank: id => leafLayers.rank[id],
+	cycles: level => sccs(agg(level).boxes, b => agg(level).deps(b).keys()).sets.filter(s => s.length > 1).sort((x, y) => y.length - x.length),
+	count: level => agg(level).boxes.length,
+	area: id => NODE[id] ? LEVEL.area(id) : agg("container").areaOfBox.get(id),
+	upInto: y => upEdges().flatMap(u => u[2]).filter(e => under(e[1], y)).length,
+});
+const condHolds = cond => {
+	const [, neg, node, x, kind, y] = cond.trim().match(COND);
+	const ok = node != null ? IDS.some(id => under(id, node)) : between(x, y, kind).length > 0;
+	return neg ? !ok : ok;
+};
+const noteSections = before => Object.entries(NOTE_KINDS).filter(([, k]) => k.before === before).map(([kind, k]) => {
+	const notes = NOTES.filter(n => n.kind === kind);
+	if (!notes.length) return "";
+	return `<h3 data-notes="${kind}">${esc(k.title)}</h3><ul>` + notes.map(n => {
+		let body;
+		try { body = n.html(NOTE_HELPERS); }
+		catch (e) { return `<li class="warn">✗ this note's html threw ${code(String(e))}</li>`; }
+		const failed = (n.when || []).filter(c => !condHolds(c));
+		return failed.length
+			? `<li class="warn">⚠ ${esc(k.failed)} (${failed.map(code).join(", ")}): ${body}</li>`
+			: `<li${k.cls ? ` class="${k.cls}"` : ""}>${body}</li>`;
+	}).join("") + `</ul>`;
+}).join("");
+
+/* ---- the runner: the one place needs are checked ---- */
+{
+	/* a config key a check needs is set: true, or a non-empty list or object */
+	const nonEmpty = v => typeof v === "boolean" ? v : Array.isArray(v) ? v.length > 0 : !!v && Object.keys(v).length > 0;
+	const unmet = needs => [
+		...(needs.facts || []).filter(f => !(f in FACTS)).map(f => `fact ${code(f)}`),
+		...(needs.kinds || []).filter(k => !(k in BRX.kinds)).map(k => `edge kind ${code(k)}`),
+		...(needs.config || []).filter(c => !nonEmpty(CFG[c])).map(c => code(typeof CONFIG_DEFAULTS[c] === "boolean" ? `${c}: true` : c)),
+		...(needs.depth && M.depth < needs.depth ? [`ids at least ${needs.depth} levels deep`] : []),
+		...(needs.mode && M.mode !== needs.mode ? [`a rank on every component`] : []),
+	];
+	let h = noteSections(true), skipped = [];
+	for (const c of CHECKS) {
+		const why = unmet(c.needs);
+		if (why.length) skipped.push(`${esc(c.title)} (needs ${why.join(", ")})`);
+		else h += `<h3 data-check="${c.id}">${esc(c.title)}</h3>${c.run()}`;
+	}
+	if (skipped.length) h += `<p class="skipped">Not run: ${skipped.join("; ")}.</p>`;
+	h += noteSections(false);
+	document.getElementById("checks").innerHTML = h;
+}
+} /* main */
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: 0BSD
 # brx bootstrap — run once before first build
 # Fetches vendored nob.h, then compiles the nob build tool.
 # After this: ./nob
